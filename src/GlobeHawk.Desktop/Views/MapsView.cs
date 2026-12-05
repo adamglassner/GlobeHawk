@@ -214,13 +214,9 @@ public sealed class MapsView : UserControl
     public void Fit(IReadOnlyList<Place> places)
     {
         if (places.Count == 0) return;
-        double minX = places.Min(p => Geo.Mercator(p.Point).X), maxX = places.Max(p => Geo.Mercator(p.Point).X);
-        double minY = places.Min(p => Geo.Mercator(p.Point).Y), maxY = places.Max(p => Geo.Mercator(p.Point).Y);
-        var center = Geo.InverseMercator((minX + maxX) / 2, (minY + maxY) / 2);
-        double w = Math.Max(200, Map.ActualWidth - 160), h = Math.Max(200, Map.ActualHeight - 160);
-        double world = Math.Min(w / Math.Max(1e-6, maxX - minX), h / Math.Max(1e-6, maxY - minY));
+        var (center, radius) = MapCanvas.FitView(places.Select(p => p.Point).ToList(), Math.Max(120, Map.ActualWidth - 160), Math.Max(120, Map.ActualHeight - 160));
         Map.Selected = null;
-        Map.FlyTo(center, Math.Min(world / (2 * Math.PI), 60_000));
+        Map.FlyTo(center, Math.Min(radius, 60_000));
     }
 
     private void LayersMenu(Button anchor)

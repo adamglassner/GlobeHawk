@@ -124,12 +124,8 @@ public sealed class SavedView : UserControl
     internal static void FitInstant(MapCanvas map, IReadOnlyList<Place> places)
     {
         if (places.Count == 0 || map.ActualWidth < 10) return;
-        double minX = places.Min(p => Geo.Mercator(p.Point).X), maxX = places.Max(p => Geo.Mercator(p.Point).X);
-        double minY = places.Min(p => Geo.Mercator(p.Point).Y), maxY = places.Max(p => Geo.Mercator(p.Point).Y);
-        var center = Geo.InverseMercator((minX + maxX) / 2, (minY + maxY) / 2 - 0.02 * (maxY - minY));
-        double w = Math.Max(60, map.ActualWidth - 70), h = Math.Max(60, map.ActualHeight - 60);
-        double world = Math.Min(w / Math.Max(1e-6, maxX - minX), h / Math.Max(1e-6, maxY - minY));
-        map.Camera.Set(center, Math.Min(world / (2 * Math.PI), 20_000));
+        var (center, radius) = MapCanvas.FitView(places.Select(p => p.Point).ToList(), Math.Max(60, map.ActualWidth - 70), Math.Max(60, map.ActualHeight - 60));
+        map.Camera.Set(center, Math.Min(radius, 20_000));
         map.InvalidateVisual();
     }
 }

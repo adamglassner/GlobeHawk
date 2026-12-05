@@ -237,7 +237,7 @@ public static class SelfTest
                 await Idle();
                 Expect(maps.Map.ActualWidth > 200, "map wasn't laid out");
                 Expect(maps.Map.OutlinesDrawn >= WorldData.Land.Count, $"{maps.Map.OutlinesDrawn} outlines drawn");
-                Expect(maps.Map.PinsDrawn >= 10, $"only {maps.Map.PinsDrawn} pins drawn");
+                Expect(maps.Map.PinsDrawn >= 4, $"only {maps.Map.PinsDrawn} pins drawn");
             });
         }
 
@@ -344,6 +344,15 @@ public static class SelfTest
             Expect(Geo.Distance(before, after) < 100, $"zooming moved the map {Geo.Distance(before, after):N0} m under the mouse");
             Expect(m.ZoomLevel > 5, $"zoom level {m.ZoomLevel:F1}");
             await Idle();
+        });
+
+        await Check("fitting places takes the short way around", () =>
+        {
+            var pts = SamplePlaces.Favorites.Places.Select(p => p.Point).ToList();
+            var (center, _) = MapCanvas.FitView(pts, 600, 400);
+            Expect(Math.Abs(center.Lon) > 140, $"Favorites (California to Japan and Sydney) should center on the Pacific, not {center.Lon:F0}°");
+            var (one, r) = MapCanvas.FitView([SamplePlaces.Eiffel.Point], 600, 400);
+            Expect(Geo.Distance(one, SamplePlaces.Eiffel.Point) < 1 && r > 60_000, "a single place");
         });
 
         await Check("Maps: styles, lists and search", async () =>

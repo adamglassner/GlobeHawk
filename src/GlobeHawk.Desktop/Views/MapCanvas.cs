@@ -57,6 +57,24 @@ public sealed class MapCanvas : GeoCanvas
         Camera.Set(c, Camera.Radius);
     }
 
+    /// <summary>The center and camera radius that fit every point into a <paramref name="width"/> × <paramref name="height"/>
+    /// area. Longitudes go the short way around (California to Japan crosses the Pacific, not Europe).</summary>
+    public static (GeoPoint Center, double Radius) FitView(IReadOnlyList<GeoPoint> points, double width, double height)
+    {
+        var lons = points.Select(p => Geo.WrapLon(p.Lon)).OrderBy(l => l).ToList();
+        // The biggest empty stretch of longitude is the part of the world to leave out.
+        double gap = lons[0] + 360 - lons[^1];
+        double start = lons[0];
+        for (int i = 1; i < lons.Count; i++)
+            if (lons[i] - lons[i - 1] > gap) { gap = lons[i] - lons[i - 1]; start = lons[i]; }
+        double spanLon = 360 - gap;
+        double centerLon = Geo.WrapLon(start + spanLon / 2);
+        double minY = points.Min(p => Geo.Mercator(p).Y), maxY = points.Max(p => Geo.Mercator(p).Y);
+        double centerLat = Geo.InverseMercator(0.5, (minY + maxY) / 2).Lat;
+        double world = Math.Min(width / Math.Max(1e-6, spanLon / 360), height / Math.Max(1e-6, maxY - minY));
+        return (new GeoPoint(centerLon, centerLat), world / (2 * Math.PI));
+    }
+
     /// <summary>Keeps at least the whole map height on screen when zoomed all the way out.</summary>
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
