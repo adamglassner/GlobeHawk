@@ -1,0 +1,180 @@
+using System.Windows;
+using System.Windows.Media;
+using GlobeHawk.Models;
+
+namespace GlobeHawk.Views;
+
+/// <summary>
+/// The Maps page's flat world map in Web Mercator (the projection web maps use). It wraps around east to west, keeps
+/// north up, and draws the coastline, seas, cities, place pins and a scale bar in miles and kilometers.
+/// </summary>
+public sealed class MapCanvas : GeoCanvas
+{
+    public MapCanvas(Camera camera) : base(camera) { }
+
+    /// <summary>Width of the whole Mercator world in pixels at the current zoom.</summary>
+    public double WorldWidth => 2 * Math.PI * Camera.Radius;
+
+    /// <summary>Zoom level the way web maps count it (0 = the world in one 256-pixel tile).</summary>
+    public double ZoomLevel => Math.Log2(WorldWidth / 256);
+
+    private (double X, double Y) CenterWorld
+    {
+        get
+        {
+            var (x, y) = Geo.Mercator(Camera.Center);
+            return (x * WorldWidth, y * WorldWidth);
+        }
+    }
+
+    public override Point? ToScreen(GeoPoint p)
+    {
+        var (u, v) = Geo.Mercator(p);
+        var (cx, cy) = CenterWorld;
+        double W = WorldWidth;
+        double x = u * W - cx;
+        // Pick the copy of the world closest to the middle of the view.
+        x -= Math.Round(x / W) * W;
+        return new Point(ActualWidth / 2 + x, ActualHeight / 2 + v * W - cy);
+    }
+
+    public override GeoPoint? FromScreen(Point p)
+    {
+        var (cx, cy) = CenterWorld;
+        double W = WorldWidth;
+        double y = (cy + p.Y - ActualHeight / 2) / W;
+        if (y < 0 || y > 1) return null;
+        double x = (cx + p.X - ActualWidth / 2) / W;
+        return Geo.InverseMercator(x - Math.Floor(x), y);
+    }
+
+    protected override void PanBy(double dx, double dy)
+    {
+        var (cx, cy) = CenterWorld;
+        double W = WorldWidth;
+        double x = (cx - dx) / W, y = Math.Clamp((cy - dy) / W, 0.02, 0.98);
+        var c = Geo.InverseMercator(x - Math.Floor(x), y);
+        Camera.Set(c, Camera.Radius);
+    }
+
+    /// <summary>Keeps at least the whole map height on screen when zoomed all the way out.</summary>
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        double minRadius = sizeInfo.NewSize.Height / (2 * Math.PI) * 0.9;
+        if (Camera.Radius < minRadius) Camera.Set(Camera.Center, minRadius);
+    }
+
+    // ----- Geometry in 0…1 Mercator units, built once -----
+
+    private static StreamGeometry? _land, _lakes;
+    private static int _landCount, _lakeCount;
+
+    private static StreamGeometry Build(IReadOnlyList<Outline> outlines, out int count)
+    {
+        var g = new StreamGeometry { FillRule = FillRule.Nonzero };
+        count = 0;
+        using (var c = g.Open())
+            foreach (var o in outlines)
+            {
+                var pts = o.Points.Select(p => { var (x, y) = Geo.Mercator(p); return new Point(x, y); }).ToList();
+                c.BeginFigure(pts[0], true, true);
+                c.PolyLineTo(pts.Skip(1).ToList(), true, true);
+                count++;
+            }
+        g.Freeze();
+        return g;
+    }
+
+    private static StreamGeometry Land => _land ??= Build(WorldData.Land, out _landCount);
+    private static StreamGeometry Lakes => _lakes ??= Build(WorldData.Lakes, out _lakeCount);
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        double w = ActualWidth, h = ActualHeight;
+        PinHits.Clear();
+        PinsDrawn = 0;
+        OutlinesDrawn = 0;
+        LabelsDrawn = 0;
+        if (w < 1 || h < 1) return;
+        var pal = Palette;
+        double W = WorldWidth;
+        var (cx, cy) = CenterWorld;
+        double top = h / 2 - cy;
+
+        dc.DrawRectangle(pal.Water, null, new Rect(0, 0, w, h));
+
+        // Copies of the world side by side so it wraps.
+        double firstLeft = w / 2 - cx;
+        firstLeft -= Math.Ceiling(firstLeft / W) * W;
+        var land = Land;
+        var lakes = Lakes;
+        var landFill = pal.LandByLatitude ?? pal.Land;
+        for (double left = firstLeft; left < w; left += W)
+        {
+            dc.PushTransform(new MatrixTransform(W, 0, 0, W, left, top));
+            var coast = new Pen(new SolidColorBrush(pal.Coast), 1.0 / W);
+            dc.DrawGeometry(landFill, coast, land);
+            dc.DrawGeometry(pal.Water, coast, lakes);
+            dc.Pop();
+            OutlinesDrawn += _landCount + _lakeCount;
+        }
+
+        if (ShowLabels) DrawLabels(dc, pal, w, h);
+        foreach (var place in Pins.OrderBy(x => x == Selected))
+            if (ToScreen(place.Point) is Point p && p.X > -40 && p.Y > -10 && p.X < w + 40 && p.Y < h + 40)
+                DrawPin(dc, place, p, showLabel: ZoomLevel > 5.2);
+
+        DrawScaleBar(dc, pal, w, h);
+    }
+
+    private void DrawLabels(DrawingContext dc, GeoPalette pal, double w, double h)
+    {
+        double z = ZoomLevel;
+        foreach (var l in WorldData.Labels)
+        {
+            bool show = l.Kind switch
+            {
+                LabelKind.Ocean => z < 5.5,
+                LabelKind.Continent => z < 4,
+                _ => z >= 2.6 && z < 6.5,
+            };
+            if (!show || ToScreen(l.Point) is not Point p || p.X < 0 || p.X > w || p.Y < 0 || p.Y > h) continue;
+            bool continent = l.Kind == LabelKind.Continent;
+            DrawText(dc, continent ? l.Name.ToUpperInvariant() : l.Name, p, continent ? 12.5 : l.Kind == LabelKind.Ocean ? 14 : 11.5,
+                continent ? FontWeights.SemiBold : FontWeights.Normal, continent ? pal.ContinentText : pal.OceanText, pal.Halo,
+                italic: !continent, spacing: continent ? 1 : 0);
+        }
+
+        int maxRank = z >= 4.6 ? 3 : z >= 3.4 ? 2 : z >= 2.2 ? 1 : 0;
+        var dotPen = new Pen(pal.Halo, 1.2);
+        foreach (var c in WorldData.Cities)
+        {
+            if (c.Rank > maxRank || ToScreen(c.Point) is not Point p || p.X < -60 || p.X > w + 60 || p.Y < -20 || p.Y > h + 20) continue;
+            dc.DrawEllipse(pal.CityDot, dotPen, p, 3, 3);
+            DrawText(dc, c.Name, new Point(p.X + 7, p.Y), c.Rank == 1 ? 12.5 : 11.5, c.Rank == 1 ? FontWeights.SemiBold : FontWeights.Normal,
+                pal.CityText, pal.Halo, TextAlignment.Left);
+        }
+    }
+
+    /// <summary>Scale bar for the middle of the map: miles on top, kilometers under it.</summary>
+    private void DrawScaleBar(DrawingContext dc, GeoPalette pal, double w, double h)
+    {
+        double mpp = Camera.MetersPerPixel;
+        if (mpp <= 0) return;
+        const double maxPx = 110;
+        double miles = Geo.NiceNumber(maxPx * mpp / Geo.MetersPerMile);
+        double km = Geo.NiceNumber(maxPx * mpp / 1000);
+        double miPx = miles * Geo.MetersPerMile / mpp, kmPx = km * 1000 / mpp;
+        double right = w - 76, y = h - 30;
+        var pen = new Pen(pal.CityText, 1.6);
+        var x0 = right - Math.Max(miPx, kmPx);
+        dc.DrawRoundedRectangle(pal.Halo, null, new Rect(x0 - 8, y - 24, Math.Max(miPx, kmPx) + 58, 46), 6, 6);
+        dc.DrawLine(pen, new Point(x0, y), new Point(x0 + Math.Max(miPx, kmPx), y));
+        dc.DrawLine(pen, new Point(x0, y - 6), new Point(x0, y + 6));
+        dc.DrawLine(pen, new Point(x0 + miPx, y - 6), new Point(x0 + miPx, y));
+        dc.DrawLine(pen, new Point(x0 + kmPx, y), new Point(x0 + kmPx, y + 6));
+        DrawText(dc, $"{miles:#,0.##} mi", new Point(x0 + miPx + 4, y - 9), 11, FontWeights.SemiBold, pal.CityText, pal.Halo, TextAlignment.Left);
+        DrawText(dc, $"{km:#,0.##} km", new Point(x0 + kmPx + 4, y + 9), 11, FontWeights.SemiBold, pal.CityText, pal.Halo, TextAlignment.Left);
+    }
+}

@@ -1,0 +1,205 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using GlobeHawk.Models;
+using GlobeHawk.Services;
+
+namespace GlobeHawk.Views;
+
+/// <summary>Pieces shared by the Earth, Maps and Saved pages: the search field and the place card.</summary>
+public static class PlaceUi
+{
+    /// <summary>A search box over the sample places and cities, with a drop-down of results. Enter picks the first.</summary>
+    public sealed class SearchField : Grid
+    {
+        private readonly TextBox _box;
+        private readonly Popup _popup;
+        private readonly StackPanel _results;
+        private readonly Action<SearchHit> _picked;
+
+        public SearchField(string placeholder, Action<SearchHit> picked)
+        {
+            _picked = picked;
+            _box = new TextBox { Padding = new Thickness(36, 9, 30, 9), FontSize = 14 };
+            System.Windows.Automation.AutomationProperties.SetName(_box, placeholder);
+            Children.Add(_box);
+            var hint = Ui.Text(placeholder, muted: true, size: 14);
+            hint.IsHitTestVisible = false;
+            hint.Margin = new Thickness(38, 0, 30, 0);
+            Children.Add(hint);
+            Children.Add(Ui.Icon(Ic.Search, 16, "Brush.TextMuted").Also(i => { i.HorizontalAlignment = HorizontalAlignment.Left; i.Margin = new Thickness(12, 0, 0, 0); i.IsHitTestVisible = false; }));
+            var clear = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(6), MinHeight = 24, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 4, 0), Visibility = Visibility.Collapsed, Content = Ui.Icon(Ic.Dismiss, 11), ToolTip = "Clear" };
+            clear.Click += (_, _) => { _box.Text = ""; _box.Focus(); };
+            Children.Add(clear);
+
+            _results = new StackPanel();
+            var card = new Border { Style = Ui.S("Card"), Padding = new Thickness(6), Child = new ScrollViewer { MaxHeight = 360, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _results } };
+            card.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Opacity = 0.22 };
+            _popup = new Popup { PlacementTarget = _box, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4, Child = card };
+
+            _box.TextChanged += (_, _) =>
+            {
+                hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                clear.Visibility = _box.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+                ShowResults();
+            };
+            _box.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter) { var first = SamplePlaces.Search(_box.Text).FirstOrDefault(); if (first != null) Pick(first); else Toaster.Soon("Searching addresses and businesses"); e.Handled = true; }
+                if (e.Key == Key.Escape) { _popup.IsOpen = false; e.Handled = true; }
+            };
+            _box.GotKeyboardFocus += (_, _) => ShowResults();
+        }
+
+        public string Text { get => _box.Text; set => _box.Text = value; }
+        public new void Focus() { _box.Focus(); Keyboard.Focus(_box); }
+        public int ResultCount => SamplePlaces.Search(_box.Text).Count();
+
+        private void ShowResults()
+        {
+            _results.Children.Clear();
+            var hits = SamplePlaces.Search(_box.Text).Take(8).ToList();
+            if (_box.Text.Trim().Length == 0) { _popup.IsOpen = false; return; }
+            foreach (var hit in hits)
+            {
+                var row = new DockPanel();
+                string glyph = hit.Place?.Glyph ?? Ic.Buildings;
+                row.Children.Add(Ui.Icon(glyph, 16, "Brush.Accent").Also(i => { i.Margin = new Thickness(0, 0, 12, 0); DockPanel.SetDock(i, Dock.Left); }));
+                var texts = new StackPanel();
+                texts.Children.Add(Ui.Text(hit.Name, size: 13.5, weight: FontWeights.SemiBold));
+                texts.Children.Add(Ui.Text(hit.Detail, muted: true, size: 12));
+                row.Children.Add(texts);
+                var b = new Button { Style = Ui.S("BaseButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 10, 7), Width = Math.Max(260, ActualWidth - 14) };
+                var h = hit;
+                b.Click += (_, _) => Pick(h);
+                _results.Children.Add(b);
+            }
+            if (hits.Count == 0)
+                _results.Children.Add(Ui.Wrap($"No sample places or cities match \"{_box.Text.Trim()}\". Searching any address or business is coming soon.", muted: true, size: 12.5)
+                    .Also(t => { t.Margin = new Thickness(10, 8, 10, 8); t.MaxWidth = Math.Max(240, ActualWidth - 30); }));
+            _popup.IsOpen = true;
+        }
+
+        private void Pick(SearchHit hit)
+        {
+            _popup.IsOpen = false;
+            _box.Text = hit.Name;
+            _picked(hit);
+        }
+    }
+
+    /// <summary>The card for a selected place: banner, name, actions, facts, description and coordinates.
+    /// <paramref name="otherView"/> is "Maps" on the Earth page and "Earth" on the Maps page.</summary>
+    public static FrameworkElement PlaceCard(Place p, string otherView, Action openOther, Action? close)
+    {
+        var root = new StackPanel();
+
+        // Banner: the place's color with its icon (real photos come later)
+        var banner = new Grid { Height = 118 };
+        var bg = new Border { CornerRadius = new CornerRadius(12) };
+        var color = GeoPalette.C(p.Color);
+        bg.Background = new LinearGradientBrush(color, Color.FromRgb((byte)(color.R * 0.45), (byte)(color.G * 0.45), (byte)(color.B * 0.55)), 35);
+        banner.Children.Add(bg);
+        banner.Children.Add(new TextBlock { Text = p.Glyph, Style = Ui.S("Icon"), FontSize = 44, Foreground = Brushes.White, Opacity = 0.92, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        banner.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0)), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 3, 8, 3),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(10),
+            Child = new TextBlock { Text = "Photos coming soon", Foreground = Brushes.White, FontSize = 11 },
+        });
+        if (close != null)
+        {
+            var x = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 28, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6), Foreground = Brushes.White, Content = Ui.Icon(Ic.Dismiss, 12).Also(i => i.Foreground = Brushes.White), ToolTip = "Close" };
+            System.Windows.Automation.AutomationProperties.SetName(x, "Close");
+            x.Click += (_, _) => close();
+            banner.Children.Add(x);
+        }
+        root.Children.Add(banner);
+
+        root.Children.Add(new TextBlock { Text = p.Name, FontSize = 20, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 2) }
+            .Also(t => { t.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont"); t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text"); }));
+        root.Children.Add(Ui.Wrap(p.Area, muted: true, size: 13));
+        root.Children.Add(Ui.Chip(p.KindText, p.Glyph).Also(c => c.Margin = new Thickness(0, 8, 0, 0)));
+
+        // Actions (Google Maps style round buttons)
+        var actions = new UniformGrid { Rows = 1, Margin = new Thickness(-4, 14, -4, 4) };
+        actions.Children.Add(RoundAction(Ic.Directions, "Directions", () => Toaster.Soon("Directions"), primary: true));
+        actions.Children.Add(RoundAction(Ic.Bookmark, "Save", () => Toaster.Soon("Saving places to your lists")));
+        actions.Children.Add(RoundAction(otherView == "Earth" ? Ic.Globe : Ic.Map, otherView, openOther));
+        actions.Children.Add(RoundAction(Ic.Food, "Nearby", () => Toaster.Soon("Exploring nearby")));
+        actions.Children.Add(RoundAction(Ic.Share, "Share", () => Toaster.Soon("Sharing places")));
+        root.Children.Add(actions);
+
+        root.Children.Add(Ui.Separator(false));
+        if (p.Facts.Length > 0)
+        {
+            var facts = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            facts.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            facts.ColumnDefinitions.Add(new ColumnDefinition());
+            int r = 0;
+            foreach (var f in p.Facts)
+            {
+                var parts = f.Split('|');
+                facts.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                facts.Children.Add(Ui.Text(parts[0], muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 3, 14, 3)).At(0, r));
+                facts.Children.Add(Ui.Text(parts.Length > 1 ? parts[1] : "", size: 12.5, weight: FontWeights.SemiBold).At(1, r));
+                r++;
+            }
+            root.Children.Add(facts);
+        }
+        root.Children.Add(Ui.Wrap(p.Description, size: 13, lineHeight: 19));
+
+        var coords = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+        var copy = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 28, Content = Ui.Icon(Ic.Copy, 13), ToolTip = "Copy coordinates" };
+        System.Windows.Automation.AutomationProperties.SetName(copy, "Copy coordinates");
+        copy.Click += (_, _) =>
+        {
+            try { Clipboard.SetText(Geo.FormatCoordinates(p.Point, 5)); Toaster.Show("Coordinates copied."); }
+            catch { Toaster.Show("Couldn't copy right now. Try again."); }
+        };
+        DockPanel.SetDock(copy, Dock.Right);
+        coords.Children.Add(copy);
+        coords.Children.Add(Ui.Icon(Ic.Location, 14, "Brush.TextMuted").Also(i => { i.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(i, Dock.Left); }));
+        coords.Children.Add(Ui.Text(Geo.FormatCoordinates(p.Point), muted: true, size: 12.5));
+        root.Children.Add(coords);
+        return root;
+    }
+
+    private static Button RoundAction(string glyph, string label, Action click, bool primary = false)
+    {
+        var sp = new StackPanel();
+        var circle = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), HorizontalAlignment = HorizontalAlignment.Center, BorderThickness = new Thickness(primary ? 0 : 1) };
+        circle.SetResourceReference(Border.BackgroundProperty, primary ? "Brush.Accent" : "Brush.Surface");
+        circle.SetResourceReference(Border.BorderBrushProperty, "Brush.Border");
+        circle.Child = Ui.Icon(glyph, 17, primary ? "Brush.AccentText" : "Brush.Accent").Also(i => { i.HorizontalAlignment = HorizontalAlignment.Center; i.VerticalAlignment = VerticalAlignment.Center; });
+        sp.Children.Add(circle);
+        sp.Children.Add(Ui.Text(label, size: 11.5).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 5, 0, 0); t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Accent"); }));
+        var b = new Button { Style = Ui.S("BaseButton"), Content = sp, Padding = new Thickness(2, 6, 2, 4) };
+        System.Windows.Automation.AutomationProperties.SetName(b, label);
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    /// <summary>A compact clickable row for a place (lists, tours, saved).</summary>
+    public static Button PlaceRow(Place p, string? right, Action click, int? number = null)
+    {
+        var row = new DockPanel();
+        var badge = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(9), Margin = new Thickness(0, 0, 12, 0), Background = GeoPalette.B(p.Color) };
+        badge.Child = number is int n
+            ? new TextBlock { Text = n.ToString(), Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            : new TextBlock { Text = p.Glyph, Style = Ui.S("Icon"), Foreground = Brushes.White, FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(badge, Dock.Left);
+        row.Children.Add(badge);
+        if (right != null) row.Children.Add(Ui.Text(right, muted: true, size: 12).Also(t => { t.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(t, Dock.Right); }));
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        texts.Children.Add(Ui.Text(p.Name, size: 13.5, weight: FontWeights.SemiBold));
+        texts.Children.Add(Ui.Text(p.Area, muted: true, size: 12));
+        row.Children.Add(texts);
+        var b = new Button { Style = Ui.S("BaseButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 6, 8, 6) };
+        System.Windows.Automation.AutomationProperties.SetName(b, p.Name);
+        b.Click += (_, _) => click();
+        return b;
+    }
+}
