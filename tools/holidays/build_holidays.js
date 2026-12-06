@@ -48,6 +48,18 @@ const api = sandbox.window.__api;
 const DATA = sandbox.window.WORLD_DATA;
 const TZ = sandbox.window.WH_TZ;
 
+// Corrections. The page's country facts come from Natural Earth, which gives France and Norway a placeholder country
+// code, so the page lists them as "unrecognized territories" with no capital, continent, languages or currency (and
+// so without Europe's observances). Fix them before running the page's logic.
+const FIXES = {
+  FR: { capital: "Paris", continent: "Europe", region: "Western Europe", langs: ["French"], currency: "Euro (EUR · €)", status: "UN member state", group: "recognized" },
+  NO: { capital: "Oslo", continent: "Europe", region: "Northern Europe", langs: ["Norwegian Nynorsk", "Norwegian Bokmål", "Sami"], currency: "Norwegian krone (NOK · kr)", status: "UN member state", group: "recognized" },
+};
+for (const [key, fix] of Object.entries(FIXES)) {
+  if (!DATA.info[key]) throw new Error("No " + key + " to fix");
+  Object.assign(DATA.info[key], fix);
+}
+
 // 4. Faith colors from the page's CSS (light first, then dark).
 const faithColors = {};
 for (const [, cls, body] of html.matchAll(/\.(rel-[a-z]+)\{(--rel-solid:[^}]*)\}/g)) {

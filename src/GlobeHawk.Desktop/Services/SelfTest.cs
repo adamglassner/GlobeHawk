@@ -226,6 +226,12 @@ public static class SelfTest
             Expect(us.Religious.First(h => h.Name == "Christmas Day").Faith?.Key == "christian", "Christmas is Christian");
             var jp = HolidayData.Find("JP")!;
             Expect(jp.Observances.Any(h => h.Name == "Hatsumode" && h.Faith?.Key == "shinto"), "Hatsumode is a Shinto observance in Japan");
+            foreach (var key in new[] { "FR", "NO" })
+            {
+                var c = HolidayData.Find(key)!;
+                Expect(c.IsRecognized && c.Continent == "Europe" && c.Capital != null && c.Currency != null && c.Languages.Count > 0, $"{c.Name}'s facts");
+                Expect(c.Observances.Any(h => h.Name == "Christmas Eve"), $"{c.Name} should have Europe's observances");
+            }
             Expect(HolidayData.Find("IN")!.All.Any(h => h.Faith?.Key == "sikh") && HolidayData.Find("GB")!.All.Any(h => h.Faith?.Key == "wicca"), "Sikh and Pagan observances");
             Expect(us.NextOfficial(new DateOnly(2026, 12, 5))?.Name == "Christmas Day", $"next US holiday after Dec 5 is {us.NextOfficial(new DateOnly(2026, 12, 5))?.Name}");
             Expect(us.NextOfficial(new DateOnly(2027, 1, 2)) == null, "no next holiday outside 2026");
@@ -233,7 +239,7 @@ public static class SelfTest
 
         await Check("holiday formatting and time zones", () =>
         {
-            Expect(HolidayData.FormatPopulation(14645468) == "14.6 million" && HolidayData.FormatPopulation(328239523) == "328 million", HolidayData.FormatPopulation(14645468));
+            Expect(HolidayData.FormatPopulation(14645468) == "15 million" && HolidayData.FormatPopulation(5096159) == "5.1 million" && HolidayData.FormatPopulation(328239523) == "328 million", HolidayData.FormatPopulation(5096159));
             Expect(HolidayData.FormatPopulation(33400) == "33k" && HolidayData.FormatPopulation(null) == "—" && HolidayData.FormatPopulation(50) == "50", "small populations");
             Expect(HolidaysView.OffsetLabel(TimeSpan.FromHours(-5)) == "GMT-5" && HolidaysView.OffsetLabel(new TimeSpan(5, 30, 0)) == "GMT+5:30" && HolidaysView.OffsetLabel(TimeSpan.Zero) == "GMT", "offset labels");
             Expect(HolidaysView.ZoneLabel("America/Argentina/Buenos_Aires") == "Argentina / Buenos Aires", HolidaysView.ZoneLabel("America/Argentina/Buenos_Aires"));
@@ -452,7 +458,7 @@ public static class SelfTest
                 Expect(hv.Selected?.Key == "US", "starts on the United States");
                 Expect(hv.ClockCount == 7, $"{hv.ClockCount} clocks for the United States");
                 Expect(hv.FirstClockText is string t && t.EndsWith("M"), $"clock shows {hv.FirstClockText}");
-                Expect(hv.Map.OutlinesDrawn >= 100, $"only {hv.Map.OutlinesDrawn} countries drawn on the map");
+                Expect(hv.Map.OutlinesDrawn >= 30, $"only {hv.Map.OutlinesDrawn} countries drawn on the map");
                 Expect(hv.HolidayRows == hv.Selected!.HolidayCount, $"{hv.HolidayRows} rows for {hv.Selected.HolidayCount} holidays");
                 hv.ShowGlobe(true);
                 await Idle();

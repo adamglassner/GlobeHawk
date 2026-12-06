@@ -8,6 +8,7 @@ World holidays now works (it was "coming soon"): every 2026 public holiday, reli
 - Search by country name, filter by recognition (all places, recognized, unrecognized & territories) and continent; places that don't match fade out on the map and drop out of the list. The country list below the map has every place with its flag.
 - Each place shows its flag, recognition status, continent, live local time in each of its time zones (updating every second, with your own time), capital, population, region, languages and currency, and its next official holiday.
 - Holidays in three sections: public holidays, religious holidays and other observances (celebrated but not days off). Faith holidays carry their religion's symbol and color (Christian, Islam, Jewish, Hindu, Buddhist, Sikh, Jain, Shinto, Wicca & Pagan, Taoist & Chinese folk, Bahá'í, Zoroastrian, Rastafari, Indigenous, Confucian, Latter-day Saint) with a color key. Click any holiday for what it celebrates, its traditions and its history.
+- France and Norway are listed correctly (recognized, in Europe, with their capital, languages, currency and Europe's observances); the source data had them as unrecognized territories with no facts.
 - World holidays is now right under Saved in the sidebar (Ctrl+4), on Home's quick actions and in "In this preview".
 
 ## 0.1.0 (2026-12-05)
