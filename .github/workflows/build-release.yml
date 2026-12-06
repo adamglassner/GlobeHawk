@@ -125,7 +125,7 @@ jobs:
           make_latest: true
           name: GlobeHawk ${{ steps.ver.outputs.version }}
           body: |
-            GlobeHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the Earth and maps app from Bytehawk Studio (Google Earth and Google Maps in one). This is an early preview of the shell: spin a 3D globe in Earth, pan and zoom a world map in Maps, and browse sample saved places, lists and tours. Directions, Street View, real imagery, search and the rest are marked coming soon. See CHANGELOG.md for what changed.
+            GlobeHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the Earth and maps app from Bytehawk Studio (Google Earth and Google Maps in one). This is an early preview: spin a 3D globe in Earth, pan and zoom a world map in Maps, browse sample saved places, lists and tours, and explore every 2026 public holiday, religious holiday and observance for 242 countries and territories in World holidays. Directions, Street View, real imagery and the rest are marked coming soon. See CHANGELOG.md for what changed.
 
             - **GlobeHawk-${{ steps.ver.outputs.version }}-Setup.exe**: installer (Start Menu + optional desktop shortcut, uninstaller). Installs for just you by default, no administrator needed.
             - **GlobeHawk-${{ steps.ver.outputs.version }}-win-x64.zip**: portable. Unzip and run `GlobeHawk.exe`. No install or .NET needed.

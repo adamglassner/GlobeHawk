@@ -136,13 +136,20 @@ public sealed class GlobeCanvas : GeoCanvas
         // Ocean
         var sphere = new EllipseGeometry(mid, R, R);
         dc.PushClip(sphere);
-        dc.DrawEllipse(pal.Water, null, mid, R, R);
-
-        // Land, then lakes on top
-        var coast = new Pen(new SolidColorBrush(pal.Coast), R > 3000 ? 1.2 : 0.8);
-        coast.Freeze();
-        foreach (var o in WorldData.Land) DrawOutline(dc, o, pal.LandFor(o.Name), coast);
-        foreach (var o in WorldData.Lakes) DrawOutline(dc, o, pal.Water, coast);
+        if (Countries != null)
+        {
+            dc.DrawEllipse(CountryLayer.Colors(App.IsDark).Ocean, null, mid, R, R);
+            DrawCountries(dc, Countries);
+        }
+        else
+        {
+            dc.DrawEllipse(pal.Water, null, mid, R, R);
+            // Land, then lakes on top
+            var coast = new Pen(new SolidColorBrush(pal.Coast), R > 3000 ? 1.2 : 0.8);
+            coast.Freeze();
+            foreach (var o in WorldData.Land) DrawOutline(dc, o, pal.LandFor(o.Name), coast);
+            foreach (var o in WorldData.Lakes) DrawOutline(dc, o, pal.Water, coast);
+        }
 
         if (ShowGrid) DrawGrid(dc, pal);
 
@@ -171,6 +178,72 @@ public sealed class GlobeCanvas : GeoCanvas
             if (z < 0.08 || !Inside(p, w, h, 40)) continue;
             DrawPin(dc, place, p, showLabel: R > 1400 && z > 0.3);
         }
+        DrawHoverLabel(dc);
+    }
+
+    /// <summary>World holidays: every country as its own shape, faded if filtered out, lit if hovered, filled with
+    /// the accent if selected (drawn last so its outline is on top).</summary>
+    private void DrawCountries(DrawingContext dc, CountryLayer layer)
+    {
+        var colors = CountryLayer.Colors(App.IsDark);
+        var (east, north, view) = CountryLayer.Basis(Camera.Center);
+        var pen = new Pen(new SolidColorBrush(colors.Stroke), R > 3000 ? 1 : 0.6) { LineJoin = PenLineJoin.Round };
+        pen.Freeze();
+        var selectedPen = new Pen(new SolidColorBrush(colors.SelectedStroke), 1.6) { LineJoin = PenLineJoin.Round };
+        selectedPen.Freeze();
+        var mid = Mid;
+        foreach (var c in HolidayData.Countries.OrderBy(x => x == layer.Selected))
+        {
+            var g = ProjectCountry(c, east, north, view, mid);
+            if (g == null) continue;
+            bool shown = layer.IsShown(c);
+            var fill = c == layer.Selected ? colors.Selected : c == layer.Hover && shown ? colors.Hover : colors.Land;
+            if (!shown) dc.PushOpacity(colors.DimOpacity);
+            dc.DrawGeometry(fill, c == layer.Selected ? selectedPen : pen, g);
+            if (!shown) dc.Pop();
+            OutlinesDrawn++;
+        }
+    }
+
+    private StreamGeometry? ProjectCountry(HolidayCountry c, double[] e, double[] n, double[] v, Point mid)
+    {
+        StreamGeometry? g = null;
+        StreamGeometryContext? ctx = null;
+        double w = ActualWidth, h = ActualHeight;
+        foreach (var ring in CountryLayer.Rings(c))
+        {
+            // Skip rings entirely on the far side.
+            if (ring.Cx * v[0] + ring.Cy * v[1] + ring.Cz * v[2] < -ring.SinRadius - 0.01) continue;
+            int count = ring.X.Length;
+            var pts = new (double X, double Y, double Z)[count];
+            int first = -1;
+            for (int i = 0; i < count; i++)
+            {
+                double px = ring.X[i], py = ring.Y[i], pz = ring.Z[i];
+                pts[i] = (px * e[0] + py * e[1] + pz * e[2], px * n[0] + py * n[1] + pz * n[2], px * v[0] + py * v[1] + pz * v[2]);
+                if (first < 0 && pts[i].Z >= 0) first = i;
+            }
+            if (first < 0) continue;
+            var unit = ClipToFront(pts, first);
+            if (unit.Count < 3) continue;
+            var screen = new List<Point>(unit.Count);
+            double minX = double.MaxValue, maxX = double.MinValue, minY = double.MaxValue, maxY = double.MinValue;
+            foreach (var (x, y) in unit)
+            {
+                var p = new Point(mid.X + x * R, mid.Y - y * R);
+                screen.Add(p);
+                minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+                minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
+            }
+            if (maxX < 0 || maxY < 0 || minX > w || minY > h) continue;
+            if (g == null) { g = new StreamGeometry { FillRule = FillRule.EvenOdd }; ctx = g.Open(); }
+            ctx!.BeginFigure(screen[0], true, true);
+            ctx.PolyLineTo(screen.Skip(1).ToList(), true, true);
+        }
+        if (g == null) return null;
+        ctx!.Close();
+        g.Freeze();
+        return g;
     }
 
     private static bool Inside(Point p, double w, double h, double margin) =>

@@ -199,7 +199,63 @@ public static class SelfTest
             Expect(!SamplePlaces.Search("zzzz").Any(), "nonsense search");
         });
 
-        await Check("every module has a unique key and coming-soon details", () =>
+        await Check("holiday data", () =>
+        {
+            var all = HolidayData.Countries;
+            Expect(all.Count == 242, $"{all.Count} places");
+            Expect(HolidayData.Faiths.Count >= 17, $"{HolidayData.Faiths.Count} faiths");
+            int days = all.Sum(c => c.HolidayCount);
+            Expect(days > 5000, $"only {days} holidays");
+            Expect(all.Count(c => c.FlagUri != null) >= 238, $"only {all.Count(c => c.FlagUri != null)} flags");
+            Expect(all.Select(c => c.Key).Distinct().Count() == all.Count, "two places share a key");
+            foreach (var c in all)
+            {
+                Expect(c.Name.Length > 0 && c.Continent.Length > 0 && c.Status.Length > 0, $"{c.Key} is missing facts");
+                Expect(c.Group is "recognized" or "unrecognized", $"{c.Name}: group {c.Group}");
+                foreach (var list in new[] { c.Public, c.Religious, c.Observances })
+                    Expect(list.Zip(list.Skip(1)).All(p => p.First.Date <= p.Second.Date), $"{c.Name}: holidays out of order");
+                foreach (var h in c.All)
+                {
+                    Expect(h.Date.Year == HolidayData.Year, $"{c.Name}: {h} isn't in {HolidayData.Year}");
+                    Expect(h.Explainer.Type.Length > 0 && h.Explainer.About.Length > 20, $"{c.Name}: {h.Name} has no explainer");
+                }
+                Expect(c.Religious.All(h => h.Kind == HolidayKind.Religious) && c.Observances.All(h => h.IsObservance), $"{c.Name}: wrong section");
+            }
+            var us = HolidayData.Find("US")!;
+            Expect(us.Zones.Count == 7 && us.Public.Any(h => h.Name.Contains("Independence")) && us.Religious.Any(h => h.Name == "Christmas Day"), "United States");
+            Expect(us.Religious.First(h => h.Name == "Christmas Day").Faith?.Key == "christian", "Christmas is Christian");
+            var jp = HolidayData.Find("JP")!;
+            Expect(jp.Observances.Any(h => h.Name == "Hatsumode" && h.Faith?.Key == "shinto"), "Hatsumode is a Shinto observance in Japan");
+            Expect(HolidayData.Find("IN")!.All.Any(h => h.Faith?.Key == "sikh") && HolidayData.Find("GB")!.All.Any(h => h.Faith?.Key == "wicca"), "Sikh and Pagan observances");
+            Expect(us.NextOfficial(new DateOnly(2026, 12, 5))?.Name == "Christmas Day", $"next US holiday after Dec 5 is {us.NextOfficial(new DateOnly(2026, 12, 5))?.Name}");
+            Expect(us.NextOfficial(new DateOnly(2027, 1, 2)) == null, "no next holiday outside 2026");
+        });
+
+        await Check("holiday formatting and time zones", () =>
+        {
+            Expect(HolidayData.FormatPopulation(14645468) == "14.6 million" && HolidayData.FormatPopulation(328239523) == "328 million", HolidayData.FormatPopulation(14645468));
+            Expect(HolidayData.FormatPopulation(33400) == "33k" && HolidayData.FormatPopulation(null) == "—" && HolidayData.FormatPopulation(50) == "50", "small populations");
+            Expect(HolidaysView.OffsetLabel(TimeSpan.FromHours(-5)) == "GMT-5" && HolidaysView.OffsetLabel(new TimeSpan(5, 30, 0)) == "GMT+5:30" && HolidaysView.OffsetLabel(TimeSpan.Zero) == "GMT", "offset labels");
+            Expect(HolidaysView.ZoneLabel("America/Argentina/Buenos_Aires") == "Argentina / Buenos Aires", HolidaysView.ZoneLabel("America/Argentina/Buenos_Aires"));
+            Expect(HolidaysView.FindZone("America/New_York") != null && HolidaysView.FindZone("Asia/Kolkata") != null, "common zones");
+            var zones = HolidayData.Countries.SelectMany(c => c.Zones).Distinct().ToList();
+            int found = zones.Count(z => HolidaysView.FindZone(z) != null);
+            Write($"INFO  {found} of {zones.Count} time zones found on this PC");
+            Expect(found >= zones.Count * 0.9, $"only {found} of {zones.Count} time zones found");
+        });
+
+        await Check("country borders", () =>
+        {
+            Expect(HolidayData.At(new GeoPoint(2.35, 48.86))?.Key == "FR", "Paris is in France");
+            Expect(HolidayData.At(new GeoPoint(-75.16, 39.95))?.Key == "US", "Philadelphia is in the United States");
+            Expect(HolidayData.At(new GeoPoint(139.69, 35.69))?.Key == "JP", "Tokyo is in Japan");
+            Expect(HolidayData.At(new GeoPoint(-77.04, -12.05))?.Key == "PE", "Lima is in Peru");
+            Expect(HolidayData.At(new GeoPoint(-30, 0)) == null, "the middle of the Atlantic isn't a country");
+            foreach (var c in HolidayData.Countries.Where(c => c.Shapes.Count > 0))
+                Expect(c.ViewRadius >= 260 && Math.Abs(c.Center.Lat) <= 80, $"{c.Name}: center or zoom");
+        });
+
+                await Check("every module has a unique key and coming-soon details", () =>
         {
             Expect(ModuleCatalog.All.Select(m => m.Key).Distinct().Count() == ModuleCatalog.All.Count(), "duplicate keys");
             foreach (var m in ModuleCatalog.All.Where(m => m.IsComingSoon))
@@ -385,7 +441,69 @@ public static class SelfTest
             await Idle();
         });
 
-        await Check("Switching pages keeps the camera", async () =>
+        foreach (var mode in new[] { AppTheme.Light, AppTheme.Dark })
+        {
+            App.ApplyTheme(mode);
+            await Check($"{mode}: World holidays page", async () =>
+            {
+                var hv = await Open<HolidaysView>(window, "holidays");
+                hv.ShowGlobe(false);
+                await Idle();
+                Expect(hv.Selected?.Key == "US", "starts on the United States");
+                Expect(hv.ClockCount == 7, $"{hv.ClockCount} clocks for the United States");
+                Expect(hv.FirstClockText is string t && t.EndsWith("M"), $"clock shows {hv.FirstClockText}");
+                Expect(hv.Map.OutlinesDrawn >= 100, $"only {hv.Map.OutlinesDrawn} countries drawn on the map");
+                Expect(hv.HolidayRows == hv.Selected!.HolidayCount, $"{hv.HolidayRows} rows for {hv.Selected.HolidayCount} holidays");
+                hv.ShowGlobe(true);
+                await Idle();
+                Expect(hv.Globe.OutlinesDrawn >= 30, $"only {hv.Globe.OutlinesDrawn} countries drawn on the globe");
+                hv.ShowGlobe(false);
+            });
+        }
+
+        await Check("World holidays: filters, search and selecting", async () =>
+        {
+            var hv = await Open<HolidaysView>(window, "holidays");
+            int total = HolidayData.Countries.Count;
+            hv.SetFilters("all", "All", "");
+            Expect(hv.ShownCount == total, $"all shows {hv.ShownCount}");
+            hv.SetFilters("recognized", "Europe", "");
+            Expect(hv.ShownCount == HolidayData.Countries.Count(c => c.IsRecognized && c.Continent == "Europe"), "recognized in Europe");
+            Expect(hv.Map.Countries!.HitTest(new GeoPoint(2.35, 48.86))?.Key == "FR", "France can be clicked");
+            Expect(hv.Map.Countries!.HitTest(new GeoPoint(139.69, 35.69)) == null, "Japan is filtered out and can't be clicked");
+            hv.SetFilters("unrecognized", "All", "");
+            Expect(hv.ShownCount == HolidayData.Countries.Count(c => !c.IsRecognized) && hv.ShownCount > 0, "unrecognized");
+            hv.SetFilters("all", "All", "zzzz");
+            Expect(hv.ShownCount == 0, "nonsense search");
+            hv.SetFilters("all", "All", "japan");
+            Expect(hv.ShownCount == 1, $"search for japan shows {hv.ShownCount}");
+            hv.SetFilters("all", "All", "");
+
+            var jp = HolidayData.Find("JP")!;
+            hv.Select(jp, fly: true);
+            await Idle();
+            Expect(hv.Selected == jp && hv.Map.Countries!.Selected == jp, "select Japan");
+            var at = hv.Map.ToScreen(jp.Center)!.Value;
+            Expect(Near(at.X, hv.Map.ActualWidth / 2, 1) && Near(at.Y, hv.Map.ActualHeight / 2, 1), "the map flew to Japan");
+            Expect(hv.ToggleHoliday("Hatsumode") && hv.HolidayOpen, "open Hatsumode");
+            Expect(hv.ToggleHoliday("Hatsumode") && !hv.HolidayOpen, "clicking it again closes it");
+            Expect(!hv.ToggleHoliday("Not a holiday"), "missing holiday");
+        });
+
+        await Check("World holidays: every place opens", async () =>
+        {
+            var hv = await Open<HolidaysView>(window, "holidays");
+            foreach (var c in HolidayData.Countries)
+            {
+                hv.Select(c, fly: false);
+                Expect(hv.HolidayRows == c.HolidayCount, $"{c.Name}: {hv.HolidayRows} rows for {c.HolidayCount} holidays");
+                var first = c.All.FirstOrDefault();
+                if (first != null) Expect(hv.ToggleHoliday(first.Name) && hv.HolidayOpen, $"{c.Name}: couldn't open {first.Name}");
+            }
+            await Idle();
+        });
+
+                await Check("Switching pages keeps the camera", async () =>
         {
             window.Camera.Set(SamplePlaces.TajMahal.Point, 5000);
             var earth = await Open<EarthView>(window, "earth");

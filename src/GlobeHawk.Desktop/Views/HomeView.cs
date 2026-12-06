@@ -50,7 +50,7 @@ public sealed class HomeView : UserControl
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         actions.Children.Add(HeroAction(Ic.Globe, "Earth", () => MainWindow.Instance?.GoTo("earth")));
         actions.Children.Add(HeroAction(Ic.Map, "Maps", () => MainWindow.Instance?.GoTo("maps")));
-        actions.Children.Add(HeroAction(Ic.Directions, "Directions", () => MainWindow.Instance?.GoTo("directions")));
+        actions.Children.Add(HeroAction(Ic.CalendarStar, "World holidays", () => MainWindow.Instance?.GoTo("holidays")));
         actions.Children.Add(HeroAction(Ic.Sparkle, "I'm feeling lucky", () =>
         {
             var p = SamplePlaces.All[new Random().Next(SamplePlaces.All.Count)];
@@ -175,6 +175,7 @@ public sealed class HomeView : UserControl
         sp.Children.Add(Row(Ic.Search, "Search", $"Find sample places and {WorldData.Cities.Count} cities", "", () => MainWindow.Instance?.FocusSearch()));
         sp.Children.Add(Row(Ic.Bookmark, "Saved lists", "Favorites, Want to go, a road trip and wonders", "", () => MainWindow.Instance?.GoTo("saved")));
         sp.Children.Add(Row(Ic.Tour, "Tours", "Fly around the world from stop to stop", "", () => MainWindow.Instance?.PlayOnEarth(SamplePlaces.Tours[0])));
+        sp.Children.Add(Row(Ic.CalendarStar, "World holidays", "Every 2026 holiday for 242 places and every faith", "", () => MainWindow.Instance?.GoTo("holidays")));
         return Ui.Card(sp);
     }
 

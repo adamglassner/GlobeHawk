@@ -35,6 +35,15 @@ public abstract class GeoCanvas : FrameworkElement
     private bool _showLabels = true;
     public bool ShowLabels { get => _showLabels; set { _showLabels = value; Redraw(); } }
 
+    private CountryLayer? _countries;
+    /// <summary>Country borders to draw (World holidays) instead of the simplified coastline, or null.</summary>
+    public CountryLayer? Countries { get => _countries; set { _countries = value; Redraw(); } }
+
+    /// <summary>A shown country was clicked (World holidays).</summary>
+    public event Action<HolidayCountry>? CountryClicked;
+    /// <summary>Where the mouse is, for the hover label.</summary>
+    protected Point? HoverPoint;
+
     /// <summary>Places drawn as pins.</summary>
     public IReadOnlyList<Place> Pins { get; set; } = SamplePlaces.All;
 
@@ -199,7 +208,19 @@ public abstract class GeoCanvas : FrameworkElement
         base.OnMouseMove(e);
         var p = e.GetPosition(this);
         PointerMoved?.Invoke(FromScreen(p));
-        if (!_pressed) { Cursor = HitPin(p) != null ? Cursors.Hand : Cursors.Arrow; return; }
+        if (!_pressed)
+        {
+            if (Countries != null)
+            {
+                var hover = FromScreen(p) is GeoPoint g0 ? Countries.HitTest(g0) : null;
+                HoverPoint = p;
+                if (hover != Countries.Hover || hover != null) { Countries.Hover = hover; InvalidateVisual(); }
+                Cursor = hover != null ? Cursors.Hand : Cursors.Arrow;
+                return;
+            }
+            Cursor = HitPin(p) != null ? Cursors.Hand : Cursors.Arrow;
+            return;
+        }
         if (!_dragging && (p - _down).Length > 4) { _dragging = true; Cursor = Cursors.SizeAll; }
         if (_dragging)
         {
@@ -220,7 +241,15 @@ public abstract class GeoCanvas : FrameworkElement
         _pressed = false;
         ReleaseMouseCapture();
         Cursor = Cursors.Arrow;
-        if (!_dragging) Selected = HitPin(e.GetPosition(this));
+        if (!_dragging)
+        {
+            if (Countries != null)
+            {
+                var at = e.GetPosition(this);
+                if (FromScreen(at) is GeoPoint g && Countries.HitTest(g) is HolidayCountry country) CountryClicked?.Invoke(country);
+            }
+            else Selected = HitPin(e.GetPosition(this));
+        }
         _dragging = false;
     }
 
@@ -228,6 +257,7 @@ public abstract class GeoCanvas : FrameworkElement
     {
         base.OnMouseLeave(e);
         PointerMoved?.Invoke(null);
+        if (Countries?.Hover != null) { Countries.Hover = null; InvalidateVisual(); }
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -308,6 +338,17 @@ public abstract class GeoCanvas : FrameworkElement
     }
 
     protected double Dip => VisualTreeHelper.GetDpi(this).PixelsPerDip;
+
+    /// <summary>The hovered country's name in a small label next to the mouse.</summary>
+    protected void DrawHoverLabel(DrawingContext dc)
+    {
+        if (Countries?.Hover is not HolidayCountry c || HoverPoint is not Point p || _pressed) return;
+        var ft = new FormattedText(c.Name, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(BaseFace.FontFamily, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 12.5, Brushes.White, Dip);
+        double x = Math.Min(p.X + 14, ActualWidth - ft.Width - 18), y = Math.Max(4, p.Y - 34);
+        dc.DrawRoundedRectangle(GeoPalette.B("#E6101815"), null, new Rect(x, y, ft.Width + 16, ft.Height + 8), 7, 7);
+        dc.DrawText(ft, new Point(x + 8, y + 4));
+    }
 
     private static readonly Typeface BaseFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 

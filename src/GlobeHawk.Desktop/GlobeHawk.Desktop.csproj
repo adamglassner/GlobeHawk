@@ -14,7 +14,7 @@
     <Authors>Bytehawk Studio</Authors>
     <Description>GlobeHawk: a 3D Earth explorer and maps app with directions, places and tours.</Description>
     <!-- Releasing: change this and push to main. CI builds, tests and publishes GitHub Release v<Version>. -->
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Copyright>© 2026 Bytehawk Studio</Copyright>
     <!-- Lets the project at least restore/compile on non-Windows machines; the app itself is Windows-only. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -31,6 +31,8 @@
     <Resource Include="Assets\globehawk.ico" />
     <Resource Include="Assets\globehawk.png" />
     <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Holidays\Flags\*.png" />
+    <EmbeddedResource Include="Assets\Holidays\holidays.json.gz" LogicalName="GlobeHawk.Holidays.json.gz" />
   </ItemGroup>
 
 </Project>

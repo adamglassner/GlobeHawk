@@ -47,6 +47,25 @@ public static class Screenshots
             await Capture(window, $"{n++:00}-earth-asia-grid-{m}");
             if (window.CurrentPage is EarthView e2) e2.Globe.ShowGrid = false;
 
+            window.GoTo("holidays", force: true);
+            if (window.CurrentPage is HolidaysView hv)
+            {
+                hv.ShowGlobe(false);
+                hv.Select(HolidayData.Find("US")!, fly: false);
+                hv.ToggleHoliday("Independence Day");
+                await Capture(window, $"{n++:00}-holidays-us-{m}");
+                hv.Select(HolidayData.Find("JP")!, fly: true);
+                hv.ShowGlobe(true);
+                hv.Select(HolidayData.Find("JP")!, fly: true);
+                hv.ToggleHoliday("Hatsumode");
+                await Capture(window, $"{n++:00}-holidays-japan-globe-{m}");
+                hv.ShowGlobe(false);
+                hv.SetFilters("all", "Asia", "");
+                hv.Select(HolidayData.Find("IN")!, fly: true);
+                await Capture(window, $"{n++:00}-holidays-india-asia-{m}");
+                hv.SetFilters("all", "All", "");
+            }
+
             window.ShowListOnMap(SamplePlaces.RoadTrip);
             await Capture(window, $"{n++:00}-maps-road-trip-{m}");
             window.ShowOnMap(SamplePlaces.Eiffel);

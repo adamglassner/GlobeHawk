@@ -120,7 +120,9 @@ public sealed class MapCanvas : GeoCanvas
         var (cx, cy) = CenterWorld;
         double top = h / 2 - cy;
 
-        dc.DrawRectangle(pal.Water, null, new Rect(0, 0, w, h));
+        var layer = Countries;
+        var countryColors = CountryLayer.Colors(App.IsDark);
+        dc.DrawRectangle(layer != null ? countryColors.Ocean : pal.Water, null, new Rect(0, 0, w, h));
 
         // Copies of the world side by side so it wraps.
         double firstLeft = w / 2 - cx;
@@ -131,11 +133,15 @@ public sealed class MapCanvas : GeoCanvas
         for (double left = firstLeft; left < w; left += W)
         {
             dc.PushTransform(new MatrixTransform(W, 0, 0, W, left, top));
-            var coast = new Pen(new SolidColorBrush(pal.Coast), 1.0 / W);
-            dc.DrawGeometry(landFill, coast, land);
-            dc.DrawGeometry(pal.Water, coast, lakes);
+            if (layer != null) DrawCountries(dc, layer, countryColors, W, left, top, w, h);
+            else
+            {
+                var coast = new Pen(new SolidColorBrush(pal.Coast), 1.0 / W);
+                dc.DrawGeometry(landFill, coast, land);
+                dc.DrawGeometry(pal.Water, coast, lakes);
+                OutlinesDrawn += _landCount + _lakeCount;
+            }
             dc.Pop();
-            OutlinesDrawn += _landCount + _lakeCount;
         }
 
         if (ShowLabels) DrawLabels(dc, pal, w, h);
@@ -143,7 +149,32 @@ public sealed class MapCanvas : GeoCanvas
             if (ToScreen(place.Point) is Point p && p.X > -40 && p.Y > -10 && p.X < w + 40 && p.Y < h + 40)
                 DrawPin(dc, place, p, showLabel: ZoomLevel > 5.2);
 
-        DrawScaleBar(dc, pal, w, h);
+        if (ShowScaleBar) DrawScaleBar(dc, pal, w, h);
+        DrawHoverLabel(dc);
+    }
+
+    /// <summary>False hides the scale bar (World holidays, where the map is about countries, not distances).</summary>
+    public bool ShowScaleBar { get; set; } = true;
+
+    /// <summary>World holidays: every country as its own shape (already in Mercator units under the transform).</summary>
+    private void DrawCountries(DrawingContext dc, CountryLayer layer, CountryLayer.Palette colors, double W, double left, double top, double w, double h)
+    {
+        var pen = new Pen(new SolidColorBrush(colors.Stroke), 0.8 / W) { LineJoin = PenLineJoin.Round };
+        var selectedPen = new Pen(new SolidColorBrush(colors.SelectedStroke), 1.6 / W) { LineJoin = PenLineJoin.Round };
+        // The part of the 0…1 world that's on screen for this copy, to skip what's off screen.
+        double x0 = -left / W, x1 = (w - left) / W, y0 = -top / W, y1 = (h - top) / W;
+        foreach (var c in HolidayData.Countries.OrderBy(x => x == layer.Selected))
+        {
+            var g = CountryLayer.MercatorGeometry(c);
+            var b = g.Bounds;
+            if (b.IsEmpty || b.Right < x0 || b.Left > x1 || b.Bottom < y0 || b.Top > y1) continue;
+            bool shown = layer.IsShown(c);
+            var fill = c == layer.Selected ? colors.Selected : c == layer.Hover && shown ? colors.Hover : colors.Land;
+            if (!shown) dc.PushOpacity(colors.DimOpacity);
+            dc.DrawGeometry(fill, c == layer.Selected ? selectedPen : pen, g);
+            if (!shown) dc.Pop();
+            OutlinesDrawn++;
+        }
     }
 
     private void DrawLabels(DrawingContext dc, GeoPalette pal, double w, double h)

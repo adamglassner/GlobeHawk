@@ -30,12 +30,19 @@ public static class ModuleCatalog
         Tagline = "Your saved places and lists: favorites, want to go and trips.",
     };
 
+    public static readonly ModuleInfo Holidays = new()
+    {
+        Key = "holidays", Title = "World holidays", Glyph = Ic.CalendarStar, IsComingSoon = false,
+        Tagline = "Every 2026 public holiday, religious holiday and observance, for 242 countries and territories and every faith.",
+    };
+
     public static readonly IReadOnlyList<ModuleInfo> Sidebar =
     [
         Home,
         Earth,
         Maps,
         Saved,
+        Holidays,
         new()
         {
             Key = "directions", Title = "Directions", Glyph = Ic.Directions,
@@ -166,24 +173,6 @@ public static class ModuleCatalog
                 "Elevation profile",
                 "Draw lines and shapes",
                 "Save measurements to a project",
-            ],
-        },
-        new()
-        {
-            Key = "holidays", Title = "World holidays", Glyph = Ic.CalendarStar,
-            Tagline = "Holidays around the world on the map, for every country and faith.",
-            Description = "A holiday map built into GlobeHawk: see which holidays are on today, this week or any date in every country, with public holidays and the festivals and holy days of every religion and tradition (including Christian, Muslim, Jewish, Hindu, Buddhist, Sikh, Shinto, Baháʼí, Wicca and Pagan). Each holiday gets a card with what it is, how it's celebrated and where.",
-            PrimaryAction = "Pick a date",
-            Kpis = ["Today", "This week", "Countries"],
-            Columns = ["Holiday", "Where", "Faith or tradition", "Date"],
-            Features =
-            [
-                "Holidays for every country",
-                "Every religion and tradition",
-                "Today, this week or any date",
-                "Color the map by holiday",
-                "Holiday cards with what and how",
-                "Add holidays to DayHawk",
             ],
         },
         new()

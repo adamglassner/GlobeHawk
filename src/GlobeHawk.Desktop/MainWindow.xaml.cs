@@ -84,6 +84,7 @@ public partial class MainWindow : Window
             "earth" => new EarthView(Camera),
             "maps" => new MapsView(Camera),
             "saved" => new SavedView(),
+            "holidays" => new HolidaysView(),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
@@ -94,7 +95,7 @@ public partial class MainWindow : Window
     private void SetPage(FrameworkElement page)
     {
         // Earth and Maps fill the window; every other page scrolls with the usual Hawkline margins.
-        FrameworkElement host = page is EarthView or MapsView
+        FrameworkElement host = page is EarthView or MapsView or HolidaysView
             ? page
             : new ScrollViewer
             {
@@ -215,7 +216,8 @@ public partial class MainWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
-        if ((CurrentPage is EarthView earth && earth.HandleKeyDown(e)) || (CurrentPage is MapsView maps && maps.HandleKeyDown(e)))
+        if ((CurrentPage is EarthView earth && earth.HandleKeyDown(e)) || (CurrentPage is MapsView maps && maps.HandleKeyDown(e)) ||
+            (CurrentPage is HolidaysView holidays && holidays.HandleKeyDown(e)))
         {
             e.Handled = true;
             base.OnPreviewKeyDown(e);
@@ -231,6 +233,7 @@ public partial class MainWindow : Window
                 case Key.D1: GoTo("earth"); e.Handled = true; break;
                 case Key.D2: GoTo("maps"); e.Handled = true; break;
                 case Key.D3: GoTo("saved"); e.Handled = true; break;
+                case Key.D4: GoTo("holidays"); e.Handled = true; break;
                 case Key.P: Toaster.Soon("Printing maps"); e.Handled = true; break;
                 case Key.OemComma: GoTo("settings"); e.Handled = true; break;
             }
