@@ -181,7 +181,7 @@ public sealed class GlobeCanvas : GeoCanvas
         }
         dc.Pop();
 
-        if (ShowLabels && !tiles.HasLabels) DrawLabels(dc, pal, w, h);
+        if (ShowLabels && (!tiles.HasLabels || TileService.LooksOffline)) DrawLabels(dc, pal, w, h);
         foreach (var place in PinsToDraw)
         {
             var (p, z) = Project(place.Point);

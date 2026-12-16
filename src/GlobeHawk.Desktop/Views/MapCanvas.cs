@@ -156,7 +156,7 @@ public sealed class MapCanvas : GeoCanvas
             foreach (var overlay in tiles.Overlays) DrawTiles(dc, overlay, W, cx, cy, w, h);
         }
 
-        if (ShowLabels && !tiles.HasLabels) DrawLabels(dc, pal, w, h);
+        if (ShowLabels && (!tiles.HasLabels || TileService.LooksOffline)) DrawLabels(dc, pal, w, h);
         foreach (var place in PinsToDraw)
             if (ToScreen(place.Point) is Point p && p.X > -40 && p.Y > -10 && p.X < w + 40 && p.Y < h + 40)
                 DrawPin(dc, place, p, showLabel: ZoomLevel > 5.2);
