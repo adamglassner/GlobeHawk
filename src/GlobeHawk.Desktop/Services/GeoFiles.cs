@@ -159,12 +159,12 @@ public static class GeoFiles
         {
             string trkName = Child(trk, "name")?.Value.Trim() ?? "Track";
             var segs = trk.Elements().Where(e => e.Name.LocalName == "trkseg").ToList();
-            int n = 0;
+            int segNo = 0;
             foreach (var seg in segs)
             {
-                n++;
+                segNo++;
                 var pts = seg.Elements().Where(e => e.Name.LocalName == "trkpt").Select(Pt).Where(p => p != null).Select(p => p!.Value).ToList();
-                if (pts.Count > 1) project.Items.Add(new ProjectItem { Kind = ItemKind.Path, Name = segs.Count > 1 ? $"{trkName} ({n})" : trkName, Color = "#E8710A", Points = pts });
+                if (pts.Count > 1) project.Items.Add(new ProjectItem { Kind = ItemKind.Path, Name = segs.Count > 1 ? $"{trkName} ({segNo})" : trkName, Color = "#E8710A", Points = pts });
             }
         }
         if (project.Items.Count == 0) throw new InvalidDataException("No waypoints, routes or tracks were found in this GPX file.");
