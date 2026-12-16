@@ -680,7 +680,7 @@ public static class SelfTest
                 Expect(d.Chosen == 1 && maps.Map.Shapes.Last().Points == d.Routes[1].Points, "the chosen route is drawn on top");
                 d.SetMode(TravelMode.Transit);
                 await d.Pending!;
-                Expect(d.Routes.Count == 0 && d.Message.Contains("Transit map"), $"transit says: {d.Message}");
+                Expect(d.Routes.Count == 0 && d.Message.Contains("Transit style"), $"transit says: {d.Message}");
                 d.SetMode(TravelMode.Fly);
                 await d.Pending!;
                 Expect(d.Routes.Count == 1 && d.Routes[0].Mode == TravelMode.Fly, "a flight");
@@ -751,7 +751,7 @@ public static class SelfTest
             window.GoTo("measure", force: true);
             await Idle();
             var maps = window.CurrentPage as MapsView ?? throw new InvalidOperationException("measure page not shown");
-            var m = maps.Measure ?? throw new InvalidOperationException("no measure panel");
+            var m = maps.MeasureBox ?? throw new InvalidOperationException("no measure panel");
             Expect(maps.Map.MeasureMode, "clicks add points");
             m.Add(new GeoPoint(0, 0)); m.Add(new GeoPoint(1, 0)); m.Add(new GeoPoint(1, 1));
             Expect(Near(m.Length, Geo.Distance(new(0, 0), new(1, 0)) + Geo.Distance(new(1, 0), new(1, 1)), 1), "path length");
@@ -767,11 +767,11 @@ public static class SelfTest
 
             var earth = await Open<EarthView>(window, "earth");
             earth.ToggleMeasure();
-            Expect(earth.Globe.MeasureMode && earth.Measure != null, "measuring on Earth");
-            earth.Measure!.Add(new GeoPoint(-74, 40.7)); earth.Measure.Add(new GeoPoint(-0.13, 51.5));
+            Expect(earth.Globe.MeasureMode && earth.MeasureBox != null, "measuring on Earth");
+            earth.MeasureBox!.Add(new GeoPoint(-74, 40.7)); earth.MeasureBox.Add(new GeoPoint(-0.13, 51.5));
             earth.Globe.InvalidateVisual();
             await Idle();
-            Expect(Near(earth.Measure.Length / Geo.MetersPerMile, 3460, 40), $"New York to London {earth.Measure.Summary}");
+            Expect(Near(earth.MeasureBox.Length / Geo.MetersPerMile, 3460, 40), $"New York to London {earth.MeasureBox.Summary}");
             earth.ToggleMeasure();
             Expect(!earth.Globe.MeasureMode && earth.Globe.Shapes.Count == 0, "closed");
         });

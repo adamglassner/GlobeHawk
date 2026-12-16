@@ -155,24 +155,24 @@ public sealed class EarthView : UserControl
     public PlaceUi.SearchField SearchBox { get; }
 
     private readonly Border _measureHost;
-    public MeasurePanel? Measure { get; private set; }
+    public MeasurePanel? MeasureBox { get; private set; }
 
     /// <summary>Opens or closes the measuring box (click the globe to add points).</summary>
     public void ToggleMeasure()
     {
-        if (Measure != null)
+        if (MeasureBox != null)
         {
-            Measure.Detach();
-            Measure = null;
+            MeasureBox.Detach();
+            MeasureBox = null;
             _measureHost.Visibility = Visibility.Collapsed;
             return;
         }
         StopTour();
-        Measure = new MeasurePanel(Globe, null, compact: true);
+        MeasureBox = new MeasurePanel(Globe, null, compact: true);
         var close = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Content = Ui.Icon(Ic.Dismiss, 11), ToolTip = "Stop measuring" };
         close.Click += (_, _) => ToggleMeasure();
         var grid = new Grid();
-        grid.Children.Add(new ScrollViewer { Content = Measure, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        grid.Children.Add(new ScrollViewer { Content = MeasureBox, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         grid.Children.Add(close);
         _measureHost.Child = grid;
         _measureHost.Visibility = Visibility.Visible;

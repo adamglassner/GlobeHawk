@@ -153,7 +153,7 @@ public sealed class MapsView : UserControl
             Add("Directions from here", () => _ = (Directions ?? ShowDirections()).SetTrip("Dropped pin", at, null, null));
             Add("Directions to here", () => _ = (Directions ?? ShowDirections()).SetTrip(null, null, "Dropped pin", at));
             Add("Explore nearby here", () => { Map.FlyTo(at, Math.Max(Map.Camera.Radius, 600_000)); ShowNearby(); });
-            if (Measure == null) Add("Measure distance from here", () => ShowMeasure().Add(at));
+            if (MeasureBox == null) Add("Measure distance from here", () => ShowMeasure().Add(at));
         };
         DirectionsPanel.ActiveShapes.Clear();
         EventHandler themeChanged = (_, _) => UpdateLayersThumb();
@@ -174,7 +174,7 @@ public sealed class MapsView : UserControl
 
     public DirectionsPanel? Directions { get; private set; }
     public NearbyPanel? NearbyBox { get; private set; }
-    public MeasurePanel? Measure { get; private set; }
+    public MeasurePanel? MeasureBox { get; private set; }
 
     private void Leave()
     {
@@ -227,12 +227,12 @@ public sealed class MapsView : UserControl
     /// <summary>Opens Measure &amp; draw in the panel (clicks on the map add points).</summary>
     public MeasurePanel ShowMeasure()
     {
-        if (Measure != null) return Measure;
+        if (MeasureBox != null) return MeasureBox;
         Leave();
         _mode = PanelMode.Measure;
         Map.Selected = null;
-        var m = Measure = new MeasurePanel(Map, ShowHome);
-        _leave = () => { m.Detach(); Measure = null; };
+        var m = MeasureBox = new MeasurePanel(Map, ShowHome);
+        _leave = () => { m.Detach(); MeasureBox = null; };
         _panelBody.Content = m;
         return m;
     }
