@@ -175,8 +175,7 @@ public static class Library
         var existing = kind == PlaceLabelKind.Custom
             ? Labels.FirstOrDefault(l => l.Kind == PlaceLabelKind.Custom && l.Label.Equals(label, StringComparison.CurrentCultureIgnoreCase))
             : Labels.FirstOrDefault(l => l.Kind == kind);
-        var l = existing ?? new LabeledPlace { Kind = kind };
-        l.Label = label;
+        var l = existing ?? new LabeledPlace { Kind = kind, Label = label };
         l.Lat = at.Lat;
         l.Lon = at.Lon;
         l.Address = address;
