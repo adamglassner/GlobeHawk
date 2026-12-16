@@ -81,6 +81,15 @@ public static class Screenshots
                 maps.SetStyle(MapStyle.Default);
             }
 
+            window.Camera.Set(new GeoPoint(-98, 39), 1400);
+            window.GoTo("measure", force: true);
+            if (window.CurrentPage is MapsView mm && mm.Measure is { } measure)
+            {
+                foreach (var p in new[] { SamplePlaces.GoldenGate, SamplePlaces.GrandCanyon, SamplePlaces.Liberty }) measure.Add(p.Point);
+                await Capture(window, $"{n++:00}-maps-measure-{m}");
+                mm.ShowHome();
+            }
+
             window.GoTo("layers", force: true);
             await Capture(window, $"{n++:00}-layers-{m}");
         }

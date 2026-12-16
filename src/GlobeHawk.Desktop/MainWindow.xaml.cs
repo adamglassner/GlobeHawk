@@ -86,6 +86,7 @@ public partial class MainWindow : Window
             "saved" => new SavedView(),
             "holidays" => new HolidaysView(),
             "layers" => new LayersView(),
+            "directions" or "nearby" or "measure" => MapsWith(module.Key),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
@@ -137,6 +138,34 @@ public partial class MainWindow : Window
         {
             maps.Map.Selected = place;
             AfterLayout(() => maps.Map.FlyTo(place));
+        }
+    }
+
+    private MapsView MapsWith(string tool)
+    {
+        var maps = new MapsView(Camera);
+        if (tool == "directions") maps.ShowDirections();
+        else if (tool == "nearby") maps.ShowNearby();
+        else maps.ShowMeasure();
+        return maps;
+    }
+
+    /// <summary>Directions to a place (on the Maps page you're on, or a new one).</summary>
+    public void DirectionsTo(Place place)
+    {
+        if (CurrentPage is not MapsView) GoTo("directions");
+        if (CurrentPage is MapsView maps) _ = maps.ShowDirections().SetTrip(null, null, place.Name, place.Point);
+    }
+
+    /// <summary>Explore nearby around a point.</summary>
+    public void NearbyAround(GeoPoint at)
+    {
+        if (CurrentPage is not MapsView) GoTo("nearby");
+        if (CurrentPage is MapsView maps)
+        {
+            maps.Map.Selected = null;
+            maps.ShowNearby();
+            AfterLayout(() => maps.Map.FlyTo(at, Math.Max(maps.Map.Camera.Radius, 600_000)));
         }
     }
 

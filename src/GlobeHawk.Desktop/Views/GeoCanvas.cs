@@ -21,8 +21,8 @@ public abstract class GeoCanvas : FrameworkElement
         Focusable = true;
         FocusVisualStyle = null;
         Cursor = Cursors.Hand;
-        Loaded += (_, _) => { App.ThemeChanged += OnThemeChanged; TileService.TilesArrived += OnTilesArrived; };
-        Unloaded += (_, _) => { StopFlight(); App.ThemeChanged -= OnThemeChanged; TileService.TilesArrived -= OnTilesArrived; };
+        Loaded += (_, _) => { App.ThemeChanged += OnThemeChanged; TileService.TilesArrived += OnTilesArrived; MyLocation.Changed += InvalidateVisual; };
+        Unloaded += (_, _) => { StopFlight(); App.ThemeChanged -= OnThemeChanged; TileService.TilesArrived -= OnTilesArrived; MyLocation.Changed -= InvalidateVisual; };
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Linear);
     }
 
@@ -62,6 +62,86 @@ public abstract class GeoCanvas : FrameworkElement
     /// with the selected one last so it's on top.</summary>
     protected IEnumerable<Place> PinsToDraw =>
         (Selected != null && !Pins.Contains(Selected) ? Pins.Append(Selected) : Pins).OrderBy(x => x == Selected);
+
+    /// <summary>Lines and shapes drawn on the world (routes, measurements), under the pins.</summary>
+    public List<GeoShape> Shapes { get; } = new();
+
+    /// <summary>When on, a click adds a point (<see cref="MapClicked"/>) instead of selecting a pin.</summary>
+    public bool MeasureMode
+    {
+        get => _measureMode;
+        set { _measureMode = value; Cursor = value ? Cursors.Cross : Cursors.Arrow; }
+    }
+    private bool _measureMode;
+
+    /// <summary>A click (not a drag) on the world while <see cref="MeasureMode"/> is on.</summary>
+    public event Action<GeoPoint>? MapClicked;
+
+    /// <summary>Draws <see cref="Shapes"/>: each segment follows the great circle, breaking where it goes behind
+    /// the globe or wraps around the map's edge.</summary>
+    protected void DrawShapes(DrawingContext dc, double w)
+    {
+        foreach (var shape in Shapes.ToList())
+        {
+            var pts = shape.Points;
+            if (pts.Count == 0) continue;
+            var runs = new List<List<Point>>();
+            List<Point>? run = null;
+            Point? prev = null;
+            void Add(GeoPoint g)
+            {
+                var sp = ToScreen(g);
+                if (sp is not Point p || (prev is Point q && Math.Abs(p.X - q.X) > w / 2)) { run = null; prev = sp; if (sp is Point p2) { run = [p2]; runs.Add(run); } return; }
+                if (run == null) { run = []; runs.Add(run); }
+                run.Add(p);
+                prev = p;
+            }
+            int count = shape.Closed ? pts.Count + 1 : pts.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var g = pts[i % pts.Count];
+                if (i > 0)
+                {
+                    var a = pts[(i - 1) % pts.Count];
+                    int steps = Math.Clamp((int)(Geo.Distance(a, g) / 50_000), 0, 96);
+                    for (int k = 1; k < steps; k++) Add(Geo.Interpolate(a, g, k / (double)steps));
+                }
+                Add(g);
+            }
+            var color = GeoPalette.C(shape.Color);
+            if (shape.Closed && shape.Fill && runs.Count == 1 && runs[0].Count > 2)
+            {
+                var fill = new StreamGeometry();
+                using (var c = fill.Open()) { c.BeginFigure(runs[0][0], true, true); c.PolyLineTo(runs[0].Skip(1).ToList(), true, true); }
+                fill.Freeze();
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(0x40, color.R, color.G, color.B)), null, fill);
+            }
+            var geo = new StreamGeometry();
+            using (var c = geo.Open())
+                foreach (var r in runs.Where(r => r.Count > 1)) { c.BeginFigure(r[0], false, false); c.PolyLineTo(r.Skip(1).ToList(), true, true); }
+            geo.Freeze();
+            var halo = new Pen(new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)), shape.Width + 3) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            var pen = new Pen(new SolidColorBrush(color), shape.Width) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            if (shape.Dashed) pen.DashStyle = new DashStyle([1.5, 1.5], 0);
+            if (shape.Halo) dc.DrawGeometry(null, halo, geo);
+            dc.DrawGeometry(null, pen, geo);
+            if (shape.Dots)
+                foreach (var g in pts)
+                    if (ToScreen(g) is Point p)
+                        dc.DrawEllipse(Brushes.White, new Pen(new SolidColorBrush(color), 2.5), p, 5, 5);
+        }
+    }
+
+    /// <summary>The blue "you are here" dot (and how sure it is) after My location.</summary>
+    protected void DrawMyLocation(DrawingContext dc)
+    {
+        if (MyLocation.Last is not { } fix || ToScreen(fix.Point) is not Point p) return;
+        double r = fix.AccuracyMeters / Camera.MetersPerPixel;
+        var blue = Color.FromRgb(0x1A, 0x73, 0xE8);
+        if (r > 10 && r < 4000) dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x30, blue.R, blue.G, blue.B)), new Pen(new SolidColorBrush(Color.FromArgb(0x70, blue.R, blue.G, blue.B)), 1), p, r, r);
+        dc.DrawEllipse(Brushes.White, null, p, 10, 10);
+        dc.DrawEllipse(new SolidColorBrush(blue), null, p, 7, 7);
+    }
 
     /// <summary>Places drawn as pins.</summary>
     public IReadOnlyList<Place> Pins { get; set; } = SamplePlaces.All;
@@ -240,7 +320,7 @@ public abstract class GeoCanvas : FrameworkElement
                 Cursor = hover != null ? Cursors.Hand : Cursors.Arrow;
                 return;
             }
-            Cursor = HitPin(p) != null ? Cursors.Hand : Cursors.Arrow;
+            Cursor = MeasureMode ? Cursors.Cross : HitPin(p) != null ? Cursors.Hand : Cursors.Arrow;
             return;
         }
         if (!_dragging && (p - _down).Length > 4) { _dragging = true; Cursor = Cursors.SizeAll; }
@@ -262,13 +342,17 @@ public abstract class GeoCanvas : FrameworkElement
         if (!_pressed) return;
         _pressed = false;
         ReleaseMouseCapture();
-        Cursor = Cursors.Arrow;
+        Cursor = MeasureMode ? Cursors.Cross : Cursors.Arrow;
         if (!_dragging)
         {
             if (Countries != null)
             {
                 var at = e.GetPosition(this);
                 if (FromScreen(at) is GeoPoint g && Countries.HitTest(g) is HolidayCountry country) CountryClicked?.Invoke(country);
+            }
+            else if (MeasureMode)
+            {
+                if (FromScreen(e.GetPosition(this)) is GeoPoint g) MapClicked?.Invoke(g);
             }
             else Selected = HitPin(e.GetPosition(this));
         }
@@ -437,4 +521,17 @@ public abstract class GeoCanvas : FrameworkElement
         dc.DrawGeometry(fill, null, geo);
         LabelsDrawn++;
     }
+}
+
+/// <summary>A line or shape on the world: a route, a measurement.</summary>
+public sealed class GeoShape
+{
+    public List<GeoPoint> Points { get; init; } = [];
+    public string Color { get; init; } = "#1A73E8";
+    public double Width { get; init; } = 5;
+    public bool Closed { get; init; }
+    public bool Fill { get; init; }
+    public bool Dashed { get; init; }
+    public bool Dots { get; init; }
+    public bool Halo { get; init; } = true;
 }

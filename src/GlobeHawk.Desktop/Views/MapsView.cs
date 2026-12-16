@@ -37,7 +37,7 @@ public sealed class MapsView : UserControl
         var searchRow = new DockPanel();
         var directions = new Button { Style = Ui.S("PrimaryButton"), Width = 44, Height = 44, Padding = new Thickness(0), Margin = new Thickness(8, 0, 0, 0), Content = Ui.Icon(Ic.Directions, 18).Also(i => i.SetResourceReference(TextBlock.ForegroundProperty, "Brush.AccentText")), ToolTip = "Directions", Tag = "Directions" };
         System.Windows.Automation.AutomationProperties.SetName(directions, "Directions");
-        directions.Click += (_, _) => MainWindow.Instance?.GoTo("directions");
+        directions.Click += (_, _) => ShowDirections();
         DockPanel.SetDock(directions, Dock.Right);
         searchRow.Children.Add(directions);
         SearchBox = new PlaceUi.SearchField("Search Maps", hit =>
@@ -49,14 +49,15 @@ public sealed class MapsView : UserControl
         head.Children.Add(searchRow);
 
         var chips = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        foreach (var (glyph, label) in new[] { (Ic.Food, "Restaurants"), (Ic.Bed, "Hotels"), (Ic.Coffee, "Coffee"), (Ic.GasPump, "Gas"), (Ic.Ticket, "Things to do"), (Ic.Parking, "Parking"), (Ic.Cart, "Groceries") })
+        foreach (var key in new[] { "restaurants", "coffee", "hotels", "gas", "things", "parking", "groceries", "ev" })
         {
+            var cat = Nearby.Find(key)!;
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(Ui.Icon(glyph, 13, "Brush.Accent").Also(i => i.Margin = new Thickness(0, 0, 6, 0)));
-            row.Children.Add(new TextBlock { Text = label, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center });
-            var b = new Button { Style = Ui.S("GhostButton"), Content = row, Padding = new Thickness(10, 4, 12, 4), MinHeight = 30, Margin = new Thickness(0, 0, 6, 6), Tag = $"Finding {label.ToLowerInvariant()} nearby" };
-            b.Click += (s, _) => Toaster.Soon(s);
-            System.Windows.Automation.AutomationProperties.SetName(b, label);
+            row.Children.Add(Ui.Icon(cat.Glyph, 13, "Brush.Accent").Also(i => i.Margin = new Thickness(0, 0, 6, 0)));
+            row.Children.Add(new TextBlock { Text = cat.Label, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center });
+            var b = new Button { Style = Ui.S("GhostButton"), Content = row, Padding = new Thickness(10, 4, 12, 4), MinHeight = 30, Margin = new Thickness(0, 0, 6, 6), ToolTip = $"{cat.Label} near the middle of the map" };
+            b.Click += (_, _) => _ = ShowNearby().Search(cat);
+            System.Windows.Automation.AutomationProperties.SetName(b, cat.Label);
             chips.Children.Add(b);
         }
         head.Children.Add(chips);
@@ -101,7 +102,8 @@ public sealed class MapsView : UserControl
         mapArea.Children.Add(layerRow);
 
         var controls = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 18, 80) };
-        controls.Children.Add(EarthView.MapButton(Ic.MyLocation, "My location", _ => Toaster.Soon("Showing your location")));
+        controls.Children.Add(EarthView.MapButton(Ic.MyLocation, "My location", async _ => await EarthView.ShowMyLocation(Map, 4_000_000)));
+        controls.Children.Add(EarthView.MapButton(Ic.Ruler, "Measure distance and area", _ => ShowMeasure()));
         controls.Children.Add(EarthView.MapButton(Ic.StreetView, "Street View", _ => Toaster.Soon("Street View")));
         controls.Children.Add(EarthView.MapButton(Ic.ZoomIn, "Zoom in (+)", _ => Map.ZoomBy(2)));
         controls.Children.Add(EarthView.MapButton(Ic.ZoomOut, "Zoom out (−)", _ => Map.ZoomBy(0.5)));
@@ -138,7 +140,22 @@ public sealed class MapsView : UserControl
             string credits = Map.Attribution;
             _credits.Text = credits.Length > 0 ? credits : "GlobeHawk's built-in world (works offline)";
         };
-        Map.SelectionChanged += _ => ShowPanel();
+        Map.SelectionChanged += _ => OnSelection();
+        Map.MenuBuilding += (menu, at) =>
+        {
+            void Add(string header, Action action)
+            {
+                var item = new MenuItem { Header = header };
+                item.Click += (_, _) => action();
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new Separator());
+            Add("Directions from here", () => _ = (Directions ?? ShowDirections()).SetTrip("Dropped pin", at, null, null));
+            Add("Directions to here", () => _ = (Directions ?? ShowDirections()).SetTrip(null, null, "Dropped pin", at));
+            Add("Explore nearby here", () => { Map.FlyTo(at, Math.Max(Map.Camera.Radius, 600_000)); ShowNearby(); });
+            if (Measure == null) Add("Measure distance from here", () => ShowMeasure().Add(at));
+        };
+        DirectionsPanel.ActiveShapes.Clear();
         EventHandler themeChanged = (_, _) => UpdateLayersThumb();
         Loaded += (_, _) => { Map.Focus(); App.ThemeChanged += themeChanged; };
         Unloaded += (_, _) => App.ThemeChanged -= themeChanged;
@@ -150,6 +167,96 @@ public sealed class MapsView : UserControl
     }
 
     public PlaceUi.SearchField SearchBox { get; }
+
+    private enum PanelMode { Home, Directions, Nearby, Measure }
+    private PanelMode _mode;
+    private Action? _leave;
+
+    public DirectionsPanel? Directions { get; private set; }
+    public NearbyPanel? NearbyBox { get; private set; }
+    public MeasurePanel? Measure { get; private set; }
+
+    private void Leave()
+    {
+        var leave = _leave;
+        _leave = null;
+        _mode = PanelMode.Home;
+        leave?.Invoke();
+    }
+
+    /// <summary>Back to the usual panel (saved lists, or the selected place).</summary>
+    public void ShowHome()
+    {
+        Leave();
+        Map.Selected = null;
+        ShowPanel();
+    }
+
+    /// <summary>Opens Directions in the panel.</summary>
+    public DirectionsPanel ShowDirections()
+    {
+        if (Directions != null) return Directions;
+        Leave();
+        _mode = PanelMode.Directions;
+        var d = Directions = new DirectionsPanel(Map, ShowHome);
+        _leave = () =>
+        {
+            Map.Shapes.RemoveAll(sh => DirectionsPanel.ActiveShapes.Contains(sh));
+            DirectionsPanel.ActiveShapes.Clear();
+            Map.Pins = SamplePlaces.All;
+            Directions = null;
+            Map.InvalidateVisual();
+        };
+        _panelBody.Content = d;
+        return d;
+    }
+
+    /// <summary>Opens Explore nearby in the panel.</summary>
+    public NearbyPanel ShowNearby()
+    {
+        if (NearbyBox != null) { Map.Selected = null; _panelBody.Content = NearbyBox; return NearbyBox; }
+        Leave();
+        _mode = PanelMode.Nearby;
+        var n = NearbyBox = new NearbyPanel(Map, ShowHome);
+        _leave = () => { Map.Pins = SamplePlaces.All; NearbyBox = null; Map.InvalidateVisual(); };
+        Map.Selected = null;
+        _panelBody.Content = n;
+        return n;
+    }
+
+    /// <summary>Opens Measure &amp; draw in the panel (clicks on the map add points).</summary>
+    public MeasurePanel ShowMeasure()
+    {
+        if (Measure != null) return Measure;
+        Leave();
+        _mode = PanelMode.Measure;
+        Map.Selected = null;
+        var m = Measure = new MeasurePanel(Map, ShowHome);
+        _leave = () => { m.Detach(); Measure = null; };
+        _panelBody.Content = m;
+        return m;
+    }
+
+    private void OnSelection()
+    {
+        switch (_mode)
+        {
+            case PanelMode.Home:
+                ShowPanel();
+                break;
+            case PanelMode.Nearby when NearbyBox != null:
+                if (Map.Selected is Place p)
+                {
+                    var card = PlaceUi.PlaceCard(p, "Earth", () => MainWindow.Instance?.ShowOnEarth(p), () => Map.Selected = null);
+                    var sp = new StackPanel();
+                    sp.Children.Add(DirectionsPanel.BackLink("Nearby results", () => Map.Selected = null));
+                    sp.Children.Add(card);
+                    _panelBody.Content = sp;
+                }
+                else _panelBody.Content = NearbyBox;
+                break;
+        }
+    }
 
     /// <summary>The place card is showing (rather than the saved lists).</summary>
     public bool CardShown => Map.Selected != null;
@@ -194,6 +301,7 @@ public sealed class MapsView : UserControl
     /// <summary>Shows one saved list in the panel and fits the map around its places.</summary>
     public void ShowList(SavedList l)
     {
+        Leave();
         var sp = new StackPanel();
         var back = new Button { Style = Ui.S("LinkButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-8, 0, 0, 8) };
         var backRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -205,7 +313,7 @@ public sealed class MapsView : UserControl
         sp.Children.Add(new TextBlock { Text = l.Name, FontSize = 19, FontWeight = FontWeights.Bold }.Also(t => { t.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont"); t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text"); }));
         sp.Children.Add(Ui.Text($"{l.Places.Count} places · {l.Note}", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 2, 0, 12)));
         if (l.IsTrip)
-            sp.Children.Add(Ui.SoonButton("Directions for the whole trip", Ic.Route, "Get directions for this trip", "GhostButton").Also(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 0, 0, 12); }));
+            sp.Children.Add(DirectionsPanel.SmallButton(Ic.Route, "Get directions for this trip", () => _ = ShowDirections().SetStops(l.Places)).Also(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 0, 0, 12); }));
         int n = 1;
         Place? prev = null;
         foreach (var p in l.Places)
@@ -217,7 +325,7 @@ public sealed class MapsView : UserControl
             n++;
         }
         if (l.IsTrip)
-            sp.Children.Add(Ui.Wrap("Distances are straight-line between stops. Driving routes are coming soon.", muted: true, size: 12).Also(t => t.Margin = new Thickness(0, 10, 0, 0)));
+            sp.Children.Add(Ui.Wrap("Distances are straight-line between stops; Get directions for this trip shows the driving route.", muted: true, size: 12).Also(t => t.Margin = new Thickness(0, 10, 0, 0)));
         _panelBody.Content = sp;
         Fit(l.Places);
     }

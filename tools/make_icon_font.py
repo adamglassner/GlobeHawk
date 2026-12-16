@@ -137,6 +137,15 @@ ICONS = [
     ('Right', 'arrow_right'),
     ('Surface', 'globe_surface'),
     ('GlobeLocation', 'globe_location'),
+    ('ArrowTurnLeft', 'arrow_turn_up_left'),
+    ('ArrowTurnRight', 'arrow_turn_right'),
+    ('ArrowUturn', 'arrow_hook_up_left'),
+    ('ArrowRepeat', 'arrow_repeat_all'),
+    ('ArrowUp', 'arrow_up'),
+    ('Swap', 'arrow_swap'),
+    ('Delete', 'delete'),
+    ('Undo', 'arrow_undo'),
+    ('Mountain2', 'data_area'),
 ]
 CP = {name: 0xE000 + i for i, (name, _) in enumerate(ICONS)}
 

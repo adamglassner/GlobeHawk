@@ -4,7 +4,7 @@
 
 A free Earth and maps app for Windows from **Bytehawk Studio**, part of the Hawk suite. It's meant to do the job of Google Earth and Google Maps in one app: a 3D globe you can fly around with tours and projects, and a flat map with search, directions, places nearby, Street View, layers and offline maps. It uses Bytehawk's Hawkline look (the same left sidebar as GuardHawk, LedgerHawk, NoteHawk and the other Hawk apps).
 
-> **Preview (0.3.0).** Earth and Maps now show real maps: OpenStreetMap streets, NASA satellite imagery, yesterday's clouds, night lights, terrain, transit and biking maps, with search for any address, business or place and right-click **What's here?**. **World holidays** is fully working. Directions, Explore nearby, Measure, Street View, Projects, Timeline and Offline maps are still marked **coming soon** and are being built next. Without the internet, GlobeHawk falls back to its built-in world.
+> **Preview (0.4.0).** Earth and Maps show real maps (OpenStreetMap streets, NASA satellite imagery, clouds, night lights, terrain, transit and biking), with search for any address or business, **Directions** (drive, walk, bike, fly), **Explore nearby**, **My location** and **Measure & draw**. **World holidays** is fully working. Street View, Projects, Tours you make, Timeline and Offline maps are still marked **coming soon** and are being built next. Without the internet, GlobeHawk falls back to its built-in world.
 
 ## What's in the shell
 
@@ -15,6 +15,10 @@ A free Earth and maps app for Windows from **Bytehawk Studio**, part of the Hawk
 - **World holidays:** every 2026 public holiday, religious holiday and observance for 242 countries and territories. A world map (or the globe) with real borders: hover for names, click for details. Search, filter by recognition and continent, and browse the country list with flags. Each place shows its flag, status, live local time in every time zone, capital, population, region, languages, currency and next official holiday, then its holidays in three sections (public, religious, other observances), color-coded by faith with a color key; click any holiday for what it celebrates, its traditions and its history.
 - **Real maps and imagery (Layers & imagery):** Streets (OpenStreetMap), Satellite (NASA Blue Marble, or **Satellite HD** with a free MapTiler key), Yesterday's clouds (NASA VIIRS, updated daily), Night lights (NASA Black Marble), Terrain (OpenTopoMap), Transit (ÖPNVKarte) and Biking (CyclOSM), on both the globe and the map. Borders, roads and place names over satellite; **live traffic** (free TomTom key) and **wildfires** (free NASA FIRMS map key). Paste keys on the Layers & imagery page, which also shows and clears the map cache. Maps you've looked at are kept on your PC so they reopen fast and still show offline.
 - **Search everywhere:** the search boxes show the sample places instantly, then any address, business, park or town from OpenStreetMap (Photon), nearest to what you're looking at first. Right-click the globe or map for **What's here?** (OpenStreetMap Nominatim), copy coordinates, center or zoom in there; place cards link to OpenStreetMap.
+- **Directions:** Drive, Walk, Bike or Fly between a start, a destination and any number of stops (search, right-click "Directions from/to here", a place card's Directions button, From my location, or a whole saved trip). Up to three routes with time, distance, main roads and arrival time; every turn listed (click one to go there); copy the directions or fly the route on Earth. Driving, walking and biking routes come from OSRM on OpenStreetMap (FOSSGIS); flights are the great circle at airliner speed. Transit explains that there's no free worldwide timetable service and points to the Transit map.
+- **Explore nearby:** restaurants, coffee, bars, hotels, gas, EV charging, things to do, parking, groceries, pharmacies, ATMs and shopping around the middle of the map, nearest first, with hours, phone, website and cuisine from OpenStreetMap (Overpass).
+- **My location:** Windows location (precise) on Earth and Maps, with a blue dot and accuracy circle; falls back to a rough location from your internet address if Windows location is off.
+- **Measure & draw:** click points on the map or the globe for a distance or an area (with perimeter), undo, clear, copy, and elevation for each point with the climb, descent and a profile along a path (Open-Meteo).
 - **Home:** a slowly turning globe, quick actions, the tours, saved lists, what's in this preview and what's coming.
 - **Earth and Maps share one camera,** so switching between them keeps your place, and GlobeHawk reopens where you left off.
 - A "coming soon" page for every planned section, listing what it will do.
@@ -38,15 +42,14 @@ A free Earth and maps app for Windows from **Bytehawk Studio**, part of the Hawk
 ## Planned
 
 - 3D terrain and 3D buildings, historical imagery
-- Directions by car, transit, walking, biking and plane, with live traffic and turn-by-turn navigation
-- Explore nearby: restaurants, coffee, hotels, gas, EV charging and things to do
+- Transit directions and live-traffic times, voice turn-by-turn navigation
 - Street View, Voyager-style tours and your own tours, Projects with placemarks, paths and shapes (KML/KMZ)
-- Measure distance, area and elevation; weather and air quality layers
+- Weather and air quality layers
 - A private Timeline of places you've been, kept only on your own devices, and offline maps
 
 ## Map data
 
-Map data © OpenStreetMap contributors (ODbL). Imagery courtesy of NASA GIBS / EOSDIS. Terrain © OpenTopoMap (CC-BY-SA), transit © memomaps.de, biking © CyclOSM. Search by Photon (komoot) and Nominatim. Each map shows its own credit line. GlobeHawk only downloads what you look at, at most two tiles at a time from OpenStreetMap, and caches them, following the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
+Map data © OpenStreetMap contributors (ODbL). Imagery courtesy of NASA GIBS / EOSDIS. Terrain © OpenTopoMap (CC-BY-SA), transit © memomaps.de, biking © CyclOSM. Search by Photon (komoot) and Nominatim. Directions by OSRM (FOSSGIS servers), nearby places by the Overpass API, elevation by Open-Meteo. Each map shows its own credit line. GlobeHawk only downloads what you look at, at most two tiles at a time from OpenStreetMap, and caches them, following the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
 
 ## Run it
 

@@ -78,7 +78,7 @@ public sealed class EarthView : UserControl
             Toaster.Show(Globe.ShowGrid ? "Grid lines on." : "Grid lines off.");
         }));
         tools.Children.Add(MapButton(Ic.Sparkle, "I'm feeling lucky", _ => FeelingLucky()));
-        tools.Children.Add(MapButton(Ic.Ruler, "Measure distance and area", _ => Toaster.Soon("Measuring")));
+        tools.Children.Add(MapButton(Ic.Ruler, "Measure distance and area", _ => ToggleMeasure()));
         tools.Children.Add(MapButton(Ic.Share, "Share this view", _ => Toaster.Soon("Sharing views")));
         root.Children.Add(tools);
 
@@ -86,7 +86,7 @@ public sealed class EarthView : UserControl
         var controls = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 18, 46) };
         controls.Children.Add(MapButton(Ic.Compass, "Reset the view (north up, whole Earth)", _ => ResetView()));
         controls.Children.Add(MapButton(Ic.StreetView, "Street View", _ => Toaster.Soon("Street View")));
-        controls.Children.Add(MapButton(Ic.MyLocation, "My location", _ => Toaster.Soon("Showing your location")));
+        controls.Children.Add(MapButton(Ic.MyLocation, "My location", async _ => await ShowMyLocation(Globe, 60_000)));
         controls.Children.Add(MapButton(Ic.ZoomIn, "Zoom in (+)", _ => Globe.ZoomBy(1.6)));
         controls.Children.Add(MapButton(Ic.ZoomOut, "Zoom out (−)", _ => Globe.ZoomBy(1 / 1.6)));
         controls.Children.Add(MapButton(Ic.Map, "Switch to Maps", _ => MainWindow.Instance?.GoTo("maps")));
@@ -114,6 +114,14 @@ public sealed class EarthView : UserControl
             b.Padding = new Thickness(14, 8, 8, 8); b.Visibility = Visibility.Collapsed;
         });
         root.Children.Add(_tourBar);
+
+        _measureHost = Floating(new ContentControl(), 330).Also(b =>
+        {
+            b.HorizontalAlignment = HorizontalAlignment.Left; b.VerticalAlignment = VerticalAlignment.Bottom; b.Margin = new Thickness(18, 0, 0, 44);
+            b.Padding = new Thickness(16, 12, 16, 12); b.Visibility = Visibility.Collapsed; b.MaxHeight = 520;
+        });
+        root.Children.Add(_measureHost);
+        Globe.Shapes.AddRange(DirectionsPanel.ActiveShapes);
 
         // ----- Status bar -----
         var status = new DockPanel { VerticalAlignment = VerticalAlignment.Bottom, Height = 28, Background = new SolidColorBrush(Color.FromArgb(0xB0, 0x04, 0x0A, 0x12)) };
@@ -145,6 +153,44 @@ public sealed class EarthView : UserControl
     }
 
     public PlaceUi.SearchField SearchBox { get; }
+
+    private readonly Border _measureHost;
+    public MeasurePanel? Measure { get; private set; }
+
+    /// <summary>Opens or closes the measuring box (click the globe to add points).</summary>
+    public void ToggleMeasure()
+    {
+        if (Measure != null)
+        {
+            Measure.Detach();
+            Measure = null;
+            _measureHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+        StopTour();
+        Measure = new MeasurePanel(Globe, null, compact: true);
+        var close = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Content = Ui.Icon(Ic.Dismiss, 11), ToolTip = "Stop measuring" };
+        close.Click += (_, _) => ToggleMeasure();
+        var grid = new Grid();
+        grid.Children.Add(new ScrollViewer { Content = Measure, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        grid.Children.Add(close);
+        _measureHost.Child = grid;
+        _measureHost.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Finds this PC's location, shows the blue dot and flies there (shared by Earth and Maps).</summary>
+    internal static async Task ShowMyLocation(GeoCanvas canvas, double radius)
+    {
+        Toaster.Show("Finding your location…");
+        try
+        {
+            var fix = await MyLocation.LocateAsync();
+            double r = fix.AccuracyMeters > 2000 ? Math.Min(radius, 120_000) : radius;
+            canvas.FlyTo(fix.Point, Math.Max(canvas.Camera.Radius, r));
+            Toaster.Show(MyLocation.Describe(fix));
+        }
+        catch (RoutingException ex) { Toaster.Show(ex.Message); }
+    }
 
     /// <summary>"Tours" or "Places", for the self-test.</summary>
     public string Tab => _tab;

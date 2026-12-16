@@ -28,6 +28,9 @@ public sealed class AppSettings
     public bool ShowTraffic { get; set; }
     public bool ShowFires { get; set; }
 
+    /// <summary>Directions' last travel mode (Drive, Walk, Bike, Transit, Fly).</summary>
+    public string TravelMode { get; set; } = "Drive";
+
     /// <summary>Optional free keys for extra map sources, by name (MapTiler, TomTom, FIRMS…).</summary>
     public Dictionary<string, string> ApiKeys { get; set; } = new();
 

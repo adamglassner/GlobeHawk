@@ -55,6 +55,7 @@ public static class PlaceUi
                 hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
                 clear.Visibility = _box.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
                 _debounce.Stop();
+                if (_quiet) return;
                 if (_box.Text.Trim().Length >= 2 && _box.Text.Trim() != _onlineFor) { _searching = true; _debounce.Start(); }
                 else _searching = false;
                 ShowResults();
@@ -74,6 +75,15 @@ public static class PlaceUi
         }
 
         public string Text { get => _box.Text; set => _box.Text = value; }
+
+        private bool _quiet;
+        /// <summary>Sets the text without searching or opening the results (a stop chosen elsewhere).</summary>
+        public void SetQuietly(string text)
+        {
+            _quiet = true;
+            try { _box.Text = text; _onlineFor = text.Trim(); }
+            finally { _quiet = false; }
+        }
         public new void Focus() { _box.Focus(); Keyboard.Focus(_box); }
         public int ResultCount => Hits().Count();
 
@@ -181,10 +191,10 @@ public static class PlaceUi
 
         // Actions (Google Maps style round buttons)
         var actions = new UniformGrid { Rows = 1, Margin = new Thickness(-4, 14, -4, 4) };
-        actions.Children.Add(RoundAction(Ic.Directions, "Directions", () => Toaster.Soon("Directions"), primary: true));
+        actions.Children.Add(RoundAction(Ic.Directions, "Directions", () => MainWindow.Instance?.DirectionsTo(p), primary: true));
         actions.Children.Add(RoundAction(Ic.Bookmark, "Save", () => Toaster.Soon("Saving places to your lists")));
         actions.Children.Add(RoundAction(otherView == "Earth" ? Ic.Globe : Ic.Map, otherView, openOther));
-        actions.Children.Add(RoundAction(Ic.Food, "Nearby", () => Toaster.Soon("Exploring nearby")));
+        actions.Children.Add(RoundAction(Ic.Food, "Nearby", () => MainWindow.Instance?.NearbyAround(p.Point)));
         actions.Children.Add(RoundAction(Ic.Share, "Share", () => Toaster.Soon("Sharing places")));
         root.Children.Add(actions);
 

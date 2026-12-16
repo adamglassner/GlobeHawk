@@ -615,6 +615,183 @@ public static class SelfTest
         }
         App.ApplyTheme(AppTheme.Light);
 
+        // ----- Directions, Explore nearby, My location, Measure (with a fake internet) -----
+
+        await Check("distance, area and time formatting", () =>
+        {
+            var square = new List<GeoPoint> { new(0, 0), new(1, 0), new(1, 1), new(0, 1) };
+            double km2 = Geo.Area(square) / 1e6;
+            Expect(Near(km2, 12_364, 150), $"a 1° square at the equator is {km2:N0} km²");
+            Expect(Near(Geo.Area(square.AsEnumerable().Reverse().ToList()), Geo.Area(square), 1), "either winding gives the same area");
+            var dateLine = new List<GeoPoint> { new(179.5, 0), new(-179.5, 0), new(-179.5, 1), new(179.5, 1) };
+            Expect(Near(Geo.Area(dateLine) / 1e6, km2, 150), "area across the date line");
+            Expect(Near(Geo.PathLength(square), Geo.Distance(square[0], square[1]) * 3, 2000), "path length");
+            Expect(Geo.FormatDuration(3900) == "1 hr 5 min" && Geo.FormatDuration(600) == "10 min" && Geo.FormatDuration(7200) == "2 hr", Geo.FormatDuration(3900));
+            Expect(Geo.FormatArea(4046.86 * 10).StartsWith("10.0 acres"), Geo.FormatArea(4046.86 * 10));
+            var samples = Elevation.Sample(new List<GeoPoint> { new(0, 0), new(1, 0), new(2, 0) }, 5);
+            Expect(samples.Count == 5 && Near(samples[2].Lon, 1, 0.01) && Near(samples[4].Lon, 2, 0.01), "evenly spaced samples");
+        });
+
+        const string osrm = """
+            {"code":"Ok","routes":[
+             {"distance":1000,"duration":150,"geometry":{"coordinates":[[-122.42,37.77],[-122.415,37.775],[-122.41,37.78]]},"legs":[{"steps":[
+              {"maneuver":{"type":"depart","location":[-122.42,37.77]},"name":"Market Street","distance":600,"duration":90},
+              {"maneuver":{"type":"turn","modifier":"left","location":[-122.415,37.775]},"name":"5th Street","ref":"","distance":400,"duration":60},
+              {"maneuver":{"type":"arrive","modifier":"right","location":[-122.41,37.78]},"name":"5th Street","distance":0,"duration":0}]}]},
+             {"distance":1300,"duration":200,"geometry":{"coordinates":[[-122.42,37.77],[-122.42,37.78],[-122.41,37.78]]},"legs":[{"steps":[
+              {"maneuver":{"type":"depart","location":[-122.42,37.77]},"name":"Van Ness Avenue","ref":"US 101","distance":1300,"duration":200},
+              {"maneuver":{"type":"arrive","location":[-122.41,37.78]},"name":"","distance":0,"duration":0}]}]}]}
+            """;
+
+        await Check("directions: routes, turns and flights", () =>
+        {
+            var routes = Routing.Parse(osrm, TravelMode.Drive);
+            Expect(routes.Count == 2 && routes[0].Points.Count == 3 && routes[0].Steps.Count == 3, $"{routes.Count} routes");
+            Expect(routes[0].Steps[0].Instruction == "Head out on Market Street", routes[0].Steps[0].Instruction);
+            Expect(routes[0].Steps[1].Instruction == "Turn left onto 5th Street", routes[0].Steps[1].Instruction);
+            Expect(routes[0].Steps[2].Instruction.StartsWith("Arrive at your destination (on the right)"), routes[0].Steps[2].Instruction);
+            Expect(routes[0].Via == "via Market Street and 5th Street", routes[0].Via);
+            Expect(routes[1].Via == "via Van Ness Avenue (US 101)", routes[1].Via);
+            Expect(Routing.Instruction("roundabout", "", "Main St", 2, TravelMode.Drive) == "At the roundabout, take exit 2 onto Main St", "roundabout");
+            Expect(Routing.Instruction("off ramp", "slight right", "Exit 4", 0, TravelMode.Drive) == "Take the exit on the right onto Exit 4", "off ramp");
+            Expect(Routing.UrlFor(TravelMode.Bike, [new(1, 2), new(3, 4)]) == "https://routing.openstreetmap.de/routed-bike/route/v1/bike/1,2;3,4?overview=full&geometries=geojson&steps=true&alternatives=true", Routing.UrlFor(TravelMode.Bike, [new(1, 2), new(3, 4)]));
+            bool threw = false;
+            try { Routing.Parse("""{"code":"NoRoute","routes":[]}""", TravelMode.Drive); } catch (RoutingException ex) { threw = ex.Message.Contains("Fly"); }
+            Expect(threw, "no route suggests flying");
+            var flight = Routing.Flight([new GeoPoint(-73.78, 40.64), new GeoPoint(-0.45, 51.47)]);
+            Expect(Near(flight.Meters / 1000, 5540, 60) && flight.Seconds > 7 * 3600 && flight.Seconds < 9 * 3600, $"JFK to Heathrow {flight.Meters / 1000:N0} km in {Geo.FormatDuration(flight.Seconds)}");
+        });
+
+        Routing.FakeWeb = url => url.StartsWith("https://routing.openstreetmap.de/routed-car/") ? osrm : null;
+        try
+        {
+            await Check("Directions page", async () =>
+            {
+                window.GoTo("directions", force: true);
+                await Idle();
+                var maps = window.CurrentPage as MapsView ?? throw new InvalidOperationException("directions page not shown");
+                var d = maps.Directions ?? throw new InvalidOperationException("no directions panel");
+                d.SetMode(TravelMode.Drive);
+                await d.SetTrip("Ferry Building", new GeoPoint(-122.42, 37.77), "Civic Center", new GeoPoint(-122.41, 37.78));
+                await Idle();
+                Expect(d.Routes.Count == 2, $"{d.Routes.Count} routes ({d.Message})");
+                Expect(maps.Map.Shapes.Count == 2 && maps.Map.Pins.Count == 2, $"{maps.Map.Shapes.Count} lines and {maps.Map.Pins.Count} pins on the map");
+                d.Choose(1);
+                Expect(d.Chosen == 1 && maps.Map.Shapes.Last().Points == d.Routes[1].Points, "the chosen route is drawn on top");
+                d.SetMode(TravelMode.Transit);
+                await d.Pending!;
+                Expect(d.Routes.Count == 0 && d.Message.Contains("Transit map"), $"transit says: {d.Message}");
+                d.SetMode(TravelMode.Fly);
+                await d.Pending!;
+                Expect(d.Routes.Count == 1 && d.Routes[0].Mode == TravelMode.Fly, "a flight");
+                d.SetMode(TravelMode.Walk);
+                await d.Pending!;
+                Expect(d.Routes.Count == 0 && d.Message.Contains("internet"), $"walking with no service says: {d.Message}");
+                d.SetMode(TravelMode.Drive);
+                await d.Pending!;
+                maps.ShowHome();
+                Expect(maps.Map.Shapes.Count == 0 && maps.Map.Pins == SamplePlaces.All && maps.Directions == null, "closing Directions clears the map");
+
+                window.ShowListOnMap(SamplePlaces.RoadTrip);
+                await Idle();
+                if (window.CurrentPage is MapsView m2)
+                {
+                    await m2.ShowDirections().SetStops(SamplePlaces.RoadTrip.Places);
+                    Expect(m2.Map.Pins.Count == SamplePlaces.RoadTrip.Places.Count, "every stop of the trip is pinned");
+                    m2.ShowHome();
+                }
+            });
+        }
+        finally { Routing.FakeWeb = null; App.Settings.TravelMode = "Drive"; }
+
+        await Check("Explore nearby", async () =>
+        {
+            const string overpass = """
+                {"elements":[
+                 {"type":"node","id":1,"lat":37.7760,"lon":-122.4170,"tags":{"amenity":"cafe","name":"Blue Bottle","opening_hours":"Mo-Fr 07:00-17:00","website":"https://example.com","addr:housenumber":"66","addr:street":"Mint Plaza"}},
+                 {"type":"way","id":2,"center":{"lat":37.7700,"lon":-122.4300},"tags":{"amenity":"cafe","name":"Far Cafe"}},
+                 {"type":"node","id":3,"lat":37.7750,"lon":-122.4180,"tags":{"amenity":"cafe"}},
+                 {"type":"node","id":4,"lat":37.7751,"lon":-122.4181,"tags":{"shop":"coffee","brand":"Peet's"}}
+                ]}
+                """;
+            var coffee = Nearby.Find("coffee")!;
+            var center = new GeoPoint(-122.418, 37.775);
+            Expect(Nearby.QueryFor(coffee, center, 1000).Contains("node[amenity=cafe](around:1000,37.775,-122.418);"), Nearby.QueryFor(coffee, center, 1000));
+            var found = Nearby.Parse(overpass, center, coffee);
+            Expect(found.Count == 3, $"{found.Count} places (unnamed ones are skipped)");
+            Expect(found[0].Name == "Peet's" && found[^1].Name == "Far Cafe", "nearest first");
+            var bb = found.Single(p => p.Name == "Blue Bottle");
+            Expect(bb.Facts.Contains("Hours|Mo-Fr 07:00-17:00") && bb.Facts.Contains("Address|66 Mint Plaza") && bb.OsmUrl == "https://www.openstreetmap.org/node/1", string.Join(" / ", bb.Facts));
+
+            Nearby.FakeWeb = url => url.StartsWith("https://overpass-api.de/api/interpreter?data=") ? overpass : null;
+            try
+            {
+                window.Camera.Set(center, 400_000);
+                window.GoTo("nearby", force: true);
+                await Idle();
+                var maps = window.CurrentPage as MapsView ?? throw new InvalidOperationException("nearby page not shown");
+                var n = maps.NearbyBox ?? throw new InvalidOperationException("no nearby panel");
+                await n.Search(coffee);
+                Expect(n.Found.Count == 3 && maps.Map.Pins.Count == 3, $"{n.Found.Count} found ({n.Message})");
+                maps.Map.Selected = n.Found[0];
+                await Idle();
+                maps.Map.Selected = null;
+                Expect(maps.NearbyBox == n, "closing a result's card goes back to the results");
+                window.Camera.Set(center, 2_000);
+                await n.Search(coffee);
+                Expect(n.Message.Contains("Zoom in"), $"zoomed out says: {n.Message}");
+                maps.ShowHome();
+                Expect(maps.Map.Pins == SamplePlaces.All, "closing Explore nearby restores the pins");
+            }
+            finally { Nearby.FakeWeb = null; }
+        });
+
+        await Check("Measure on the map and the globe", async () =>
+        {
+            window.GoTo("measure", force: true);
+            await Idle();
+            var maps = window.CurrentPage as MapsView ?? throw new InvalidOperationException("measure page not shown");
+            var m = maps.Measure ?? throw new InvalidOperationException("no measure panel");
+            Expect(maps.Map.MeasureMode, "clicks add points");
+            m.Add(new GeoPoint(0, 0)); m.Add(new GeoPoint(1, 0)); m.Add(new GeoPoint(1, 1));
+            Expect(Near(m.Length, Geo.Distance(new(0, 0), new(1, 0)) + Geo.Distance(new(1, 0), new(1, 1)), 1), "path length");
+            Expect(m.Summary.EndsWith(" mi"), $"summary {m.Summary}");
+            m.SetArea(true);
+            Expect(Near(m.AreaSqMeters / 1e6, 6_182, 100) && m.Summary.Contains("sq mi"), $"triangle area {m.AreaSqMeters / 1e6:N0} km²: {m.Summary}");
+            m.ShowElevation([10, 20, 30], [10, 40, 25, 30]);
+            Expect(m.AsText().Contains("Area:"), "copy text");
+            m.Undo();
+            Expect(m.Points.Count == 2, "undo");
+            maps.ShowHome();
+            Expect(!maps.Map.MeasureMode && maps.Map.Shapes.Count == 0, "closing Measure stops measuring");
+
+            var earth = await Open<EarthView>(window, "earth");
+            earth.ToggleMeasure();
+            Expect(earth.Globe.MeasureMode && earth.Measure != null, "measuring on Earth");
+            earth.Measure!.Add(new GeoPoint(-74, 40.7)); earth.Measure.Add(new GeoPoint(-0.13, 51.5));
+            earth.Globe.InvalidateVisual();
+            await Idle();
+            Expect(Near(earth.Measure.Length / Geo.MetersPerMile, 3460, 40), $"New York to London {earth.Measure.Summary}");
+            earth.ToggleMeasure();
+            Expect(!earth.Globe.MeasureMode && earth.Globe.Shapes.Count == 0, "closed");
+        });
+
+        await Check("My location", async () =>
+        {
+            MyLocation.Fake = new MyLocation.Fix(new GeoPoint(-77.0365, 38.8977), 30, "a test");
+            try
+            {
+                var maps = await Open<MapsView>(window, "maps");
+                await EarthView.ShowMyLocation(maps.Map, 4_000_000);
+                await Idle();
+                Expect(MyLocation.Last?.Point.Lat == 38.8977, "location found");
+                Expect(Geo.Distance(window.Camera.Center, MyLocation.Last!.Point) < 50, "the map went there");
+                Expect(MyLocation.Describe(MyLocation.Last).Contains("accurate"), MyLocation.Describe(MyLocation.Last));
+                Expect(MyLocation.Describe(new MyLocation.Fix(new GeoPoint(0, 0), 15_000, "x")).Contains("Approximate"), "approximate wording");
+            }
+            finally { MyLocation.Fake = null; MyLocation.Clear(); }
+        });
+
         await Check("Saved: filters and mini maps", async () =>
         {
             var saved = await Open<SavedView>(window, "saved");

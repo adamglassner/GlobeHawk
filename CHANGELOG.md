@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 (2026-12-16)
+
+Directions, Explore nearby, My location and Measure & draw (part 2 of turning every "coming soon" into a working feature).
+
+- **Directions works** (was coming soon): Drive, Walk, Bike or Fly with any number of stops; up to three routes with time, distance, main roads and arrival; every turn listed and clickable; reverse, add and remove stops; copy the directions; fly the route on Earth (the route is drawn on the globe too). Start it from the Directions button, the sidebar, a place card, right-click "Directions from/to here", or "Get directions for this trip" on a saved trip. Transit says why it isn't available and points to the Transit map.
+- **Explore nearby works:** twelve categories around the middle of the map, nearest first, with pins, place cards, hours, phone and website; Search this area after moving the map. The category chips on Maps and a place card's Nearby button open it.
+- **My location** on Earth and Maps: Windows location with a blue dot and accuracy circle, or a rough guess from your internet address when Windows location is off.
+- **Measure & draw works:** distance and area on the map and the globe, undo, clear, copy, and elevation with climb, descent and a profile.
+- New turn, swap, undo and delete icons.
+
 ## 0.3.0 (2026-12-15)
 
 Real maps, imagery and search (part 1 of turning every "coming soon" into a working feature).

@@ -112,6 +112,51 @@ public static class Geo
         return miles < 10 ? $"{miles:N1} mi" : $"{miles:N0} mi";
     }
 
+    /// <summary>Length of a path along the ground, in meters.</summary>
+    public static double PathLength(IReadOnlyList<GeoPoint> pts)
+    {
+        double d = 0;
+        for (int i = 1; i < pts.Count; i++) d += Distance(pts[i - 1], pts[i]);
+        return d;
+    }
+
+    /// <summary>Area of a closed shape on the sphere in square meters (spherical excess; works for any size and
+    /// across the date line).</summary>
+    public static double Area(IReadOnlyList<GeoPoint> pts)
+    {
+        if (pts.Count < 3) return 0;
+        double total = 0;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var a = pts[i]; var b = pts[(i + 1) % pts.Count];
+            double dLon = Rad(WrapLon(b.Lon - a.Lon));
+            total += dLon * (2 + Math.Sin(Rad(a.Lat)) + Math.Sin(Rad(b.Lat)));
+        }
+        double area = Math.Abs(total * EarthRadiusMeters * EarthRadiusMeters / 2);
+        return Math.Min(area, 4 * Math.PI * EarthRadiusMeters * EarthRadiusMeters - area);
+    }
+
+    /// <summary>"12.4 acres", "3.1 sq mi" or "1,200 sq ft" (with km² / hectares for the metric-minded).</summary>
+    public static string FormatArea(double sqMeters)
+    {
+        double sqMi = sqMeters / (MetersPerMile * MetersPerMile);
+        if (sqMi >= 0.5) return $"{sqMi:N1} sq mi ({sqMeters / 1e6:N1} km²)";
+        double acres = sqMeters / 4046.8564224;
+        if (acres >= 0.5) return $"{acres:N1} acres ({sqMeters / 1e4:N1} ha)";
+        return $"{sqMeters * 10.7639:N0} sq ft ({sqMeters:N0} m²)";
+    }
+
+    /// <summary>"1 hr 25 min", "12 min", "3 d 4 hr".</summary>
+    public static string FormatDuration(double seconds)
+    {
+        int min = (int)Math.Round(seconds / 60);
+        if (min < 1) return "1 min";
+        if (min < 60) return $"{min} min";
+        int h = min / 60, m = min % 60;
+        if (h >= 24) return $"{h / 24} d {h % 24} hr";
+        return m == 0 ? $"{h} hr" : $"{h} hr {m} min";
+    }
+
     /// <summary>Eye altitude for the Earth page's status bar.</summary>
     public static string FormatAltitude(double meters)
     {

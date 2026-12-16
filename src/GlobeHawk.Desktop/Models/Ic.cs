@@ -127,4 +127,13 @@ public static class Ic
     public const string Right = "\uE078"; // arrow_right
     public const string Surface = "\uE079"; // globe_surface
     public const string GlobeLocation = "\uE07A"; // globe_location
+    public const string ArrowTurnLeft = "\uE07B"; // arrow_turn_up_left
+    public const string ArrowTurnRight = "\uE07C"; // arrow_turn_right
+    public const string ArrowUturn = "\uE07D"; // arrow_hook_up_left
+    public const string ArrowRepeat = "\uE07E"; // arrow_repeat_all
+    public const string ArrowUp = "\uE07F"; // arrow_up
+    public const string Swap = "\uE080"; // arrow_swap
+    public const string Delete = "\uE081"; // delete
+    public const string Undo = "\uE082"; // arrow_undo
+    public const string Mountain2 = "\uE083"; // data_area
 }

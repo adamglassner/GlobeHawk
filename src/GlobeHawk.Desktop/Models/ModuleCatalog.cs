@@ -45,8 +45,8 @@ public static class ModuleCatalog
         Holidays,
         new()
         {
-            Key = "directions", Title = "Directions", Glyph = Ic.Directions,
-            Tagline = "Driving, transit, walking, biking and flight directions.",
+            Key = "directions", Title = "Directions", Glyph = Ic.Directions, IsComingSoon = false,
+            Tagline = "Driving, walking, biking and flight directions with turn-by-turn steps.",
             Description = "Get directions between any places by car, public transit, walking, biking or plane, with several routes to choose from, live traffic, tolls and ferries to avoid, and stops along the way. Turn-by-turn navigation with voice guidance and lane guidance, arrival times that update as you drive, and a route you can send to your phone or fly along in 3D on the Earth page.",
             PrimaryAction = "Get directions",
             Kpis = ["Routes", "Stops", "Trips"],
@@ -65,8 +65,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "nearby", Title = "Explore nearby", Glyph = Ic.Food,
-            Tagline = "Restaurants, coffee, hotels, gas and things to do around you.",
+            Key = "nearby", Title = "Explore nearby", Glyph = Ic.Food, IsComingSoon = false,
+            Tagline = "Restaurants, coffee, hotels, gas, EV charging and things to do near you.",
             Description = "See what's around you or anywhere on the map: restaurants, coffee, groceries, gas stations, EV chargers, hotels, parking, pharmacies, ATMs and things to do. Each place gets a card with hours, how busy it usually is, photos, the menu, phone and website, and you can filter by open now, price and rating.",
             PrimaryAction = "Explore",
             Kpis = ["Places nearby", "Open now", "Saved"],
@@ -159,8 +159,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "measure", Title = "Measure & draw", Glyph = Ic.Ruler,
-            Tagline = "Distances, areas and elevation profiles.",
+            Key = "measure", Title = "Measure & draw", Glyph = Ic.Ruler, IsComingSoon = false,
+            Tagline = "Measure distance, area and elevation on the map or the globe.",
             Description = "Measure the distance between any points, the length of a path or the area and perimeter of a shape, in miles, feet, kilometers or acres. See an elevation profile along a route, find the center of a group of places and draw shapes to save into a project.",
             PrimaryAction = "Measure",
             Kpis = ["Measurements", "Paths", "Shapes"],
