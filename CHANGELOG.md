@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 (2026-12-15)
+
+Real maps, imagery and search (part 1 of turning every "coming soon" into a working feature).
+
+- **Real maps on Earth and Maps:** Streets (OpenStreetMap), Satellite (NASA Blue Marble; Satellite HD with a free MapTiler key), Yesterday's clouds (NASA VIIRS), Night lights (NASA Black Marble), Terrain, Transit and Biking. The globe reprojects the imagery onto the sphere; lower-detail tiles fill in while sharper ones load.
+- **Overlays:** borders, roads and place names over satellite; live traffic with a free TomTom key; wildfires with a free NASA FIRMS map key.
+- **Layers & imagery works** (was coming soon): pick the style for Earth and Maps, switch overlays, paste free keys with "Get a free key" links, see and clear downloaded maps.
+- **Search for anything:** addresses, businesses, parks and towns from OpenStreetMap appear under the sample places as you type; Enter goes to the first result.
+- **Right-click What's here?** on the globe and the map, plus copy coordinates, center here and zoom in here. Place cards link to OpenStreetMap.
+- Maps you look at are cached on your PC (they reopen fast and show offline); each map shows its credit line. Without the internet, the built-in world is drawn instead.
+
 ## 0.2.0 (2026-12-06)
 
 World holidays now works (it was "coming soon"): every 2026 public holiday, religious holiday and observance for 242 countries and territories and every faith.

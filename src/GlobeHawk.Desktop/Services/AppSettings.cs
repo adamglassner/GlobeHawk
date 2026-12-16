@@ -17,8 +17,22 @@ public sealed class AppSettings
 
     /// <summary>Latitude/longitude lines on the Earth page.</summary>
     public bool ShowGrid { get; set; }
-    /// <summary>The Maps page's style: Default, Satellite or Terrain.</summary>
+    /// <summary>The Maps page's style (a MapStyle name: Default is the street map).</summary>
     public string MapStyle { get; set; } = "Default";
+    /// <summary>The Earth page's imagery (a MapStyle name).</summary>
+    public string EarthStyle { get; set; } = "Satellite";
+
+    // Overlays on satellite imagery and on any map.
+    public bool ShowPlaceNames { get; set; } = true;
+    public bool ShowBorders { get; set; } = true;
+    public bool ShowTraffic { get; set; }
+    public bool ShowFires { get; set; }
+
+    /// <summary>Optional free keys for extra map sources, by name (MapTiler, TomTom, FIRMS…).</summary>
+    public Dictionary<string, string> ApiKeys { get; set; } = new();
+
+    public string? Key(string? name) =>
+        name != null && ApiKeys.TryGetValue(name, out var k) && !string.IsNullOrWhiteSpace(k) ? k.Trim() : null;
 
     // Where you were looking when you closed GlobeHawk.
     public double? CameraLon { get; set; }

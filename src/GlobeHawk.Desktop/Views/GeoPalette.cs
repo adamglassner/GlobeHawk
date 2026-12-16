@@ -2,8 +2,9 @@ using System.Windows.Media;
 
 namespace GlobeHawk.Views;
 
-/// <summary>Map and globe styles. Working ones draw with their own palette; the rest say "coming soon".</summary>
-public enum MapStyle { Default, Satellite, Terrain }
+/// <summary>Map and globe styles. Default is the OpenStreetMap street map; Simple is GlobeHawk's built-in world, which
+/// needs no internet.</summary>
+public enum MapStyle { Default, Satellite, Terrain, Transit, Biking, Clouds, NightLights, Simple }
 
 /// <summary>Colors for drawing the world in one style, in light or dark mode. Brushes are frozen and cached.</summary>
 public sealed class GeoPalette
@@ -30,7 +31,7 @@ public sealed class GeoPalette
         if (Cache.TryGetValue((style, dark), out var p)) return p;
         p = style switch
         {
-            MapStyle.Satellite => Satellite(),
+            MapStyle.Satellite or MapStyle.Clouds or MapStyle.NightLights => Satellite(),
             MapStyle.Terrain => dark ? DefaultDark() : Terrain(),
             _ => dark ? DefaultDark() : DefaultLight(),
         };

@@ -11,17 +11,25 @@ namespace GlobeHawk.Views;
 /// <summary>Pieces shared by the Earth, Maps and Saved pages: the search field and the place card.</summary>
 public static class PlaceUi
 {
-    /// <summary>A search box over the sample places and cities, with a drop-down of results. Enter picks the first.</summary>
+    /// <summary>A search box: sample places and cities show at once, then any address, business or place from
+    /// OpenStreetMap after a short pause in typing. Enter picks the first result.</summary>
     public sealed class SearchField : Grid
     {
         private readonly TextBox _box;
         private readonly Popup _popup;
         private readonly StackPanel _results;
         private readonly Action<SearchHit> _picked;
+        private readonly Func<GeoPoint?>? _near;
+        private readonly System.Windows.Threading.DispatcherTimer _debounce;
+        private CancellationTokenSource? _cts;
+        private List<Place> _online = [];
+        private string _onlineFor = "";
+        private bool _searching;
 
-        public SearchField(string placeholder, Action<SearchHit> picked)
+        public SearchField(string placeholder, Action<SearchHit> picked, Func<GeoPoint?>? near = null)
         {
             _picked = picked;
+            _near = near;
             _box = new TextBox { Padding = new Thickness(36, 9, 30, 9), FontSize = 14 };
             System.Windows.Automation.AutomationProperties.SetName(_box, placeholder);
             Children.Add(_box);
@@ -35,56 +43,104 @@ public static class PlaceUi
             Children.Add(clear);
 
             _results = new StackPanel();
-            var card = new Border { Style = Ui.S("Card"), Padding = new Thickness(6), Child = new ScrollViewer { MaxHeight = 360, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _results } };
+            var card = new Border { Style = Ui.S("Card"), Padding = new Thickness(6), Child = new ScrollViewer { MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _results } };
             card.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Opacity = 0.22 };
             _popup = new Popup { PlacementTarget = _box, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4, Child = card };
+
+            _debounce = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(380) };
+            _debounce.Tick += async (_, _) => { _debounce.Stop(); await SearchOnlineAsync(); };
 
             _box.TextChanged += (_, _) =>
             {
                 hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
                 clear.Visibility = _box.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+                _debounce.Stop();
+                if (_box.Text.Trim().Length >= 2 && _box.Text.Trim() != _onlineFor) { _searching = true; _debounce.Start(); }
+                else _searching = false;
                 ShowResults();
             };
-            _box.PreviewKeyDown += (_, e) =>
+            _box.PreviewKeyDown += async (_, e) =>
             {
-                if (e.Key == Key.Enter) { var first = SamplePlaces.Search(_box.Text).FirstOrDefault(); if (first != null) Pick(first); else Toaster.Soon("Searching addresses and businesses"); e.Handled = true; }
-                if (e.Key == Key.Escape) { _popup.IsOpen = false; e.Handled = true; }
+                if (e.Key == Key.Escape) { _popup.IsOpen = false; e.Handled = true; return; }
+                if (e.Key != Key.Enter) return;
+                e.Handled = true;
+                if (_searching) { _debounce.Stop(); await SearchOnlineAsync(); }
+                var first = Hits().FirstOrDefault();
+                if (first != null) Pick(first);
+                else Toaster.Show($"Nothing found for \"{_box.Text.Trim()}\". Check the spelling or try a nearby town.");
             };
             _box.GotKeyboardFocus += (_, _) => ShowResults();
+            Unloaded += (_, _) => { _debounce.Stop(); _cts?.Cancel(); };
         }
 
         public string Text { get => _box.Text; set => _box.Text = value; }
         public new void Focus() { _box.Focus(); Keyboard.Focus(_box); }
-        public int ResultCount => SamplePlaces.Search(_box.Text).Count();
+        public int ResultCount => Hits().Count();
+
+        /// <summary>Runs the online search now (self-test, and Enter before the pause is over).</summary>
+        public async Task SearchOnlineAsync()
+        {
+            string text = _box.Text.Trim();
+            _cts?.Cancel();
+            var cts = _cts = new CancellationTokenSource();
+            if (text.Length < 2) { _searching = false; return; }
+            _searching = true;
+            ShowResults();
+            try
+            {
+                var found = await GeoSearch.SearchAsync(text, _near?.Invoke(), cts.Token);
+                if (cts.IsCancellationRequested || _box.Text.Trim() != text) return;
+                _online = found;
+                _onlineFor = text;
+            }
+            catch (OperationCanceledException) { return; }
+            _searching = false;
+            ShowResults();
+        }
+
+        /// <summary>Sample places and cities first, then online results (without repeating a name).</summary>
+        private IEnumerable<SearchHit> Hits()
+        {
+            var local = SamplePlaces.Search(_box.Text).Take(5).ToList();
+            var names = new HashSet<string>(local.Select(h => h.Name), StringComparer.OrdinalIgnoreCase);
+            var online = _onlineFor == _box.Text.Trim()
+                ? _online.Where(p => names.Add(p.Name)).Select(p => new SearchHit(p.Name, p.Area, p.Point, p.ViewRadius, p))
+                : Enumerable.Empty<SearchHit>();
+            return local.Concat(online);
+        }
 
         private void ShowResults()
         {
             _results.Children.Clear();
-            var hits = SamplePlaces.Search(_box.Text).Take(8).ToList();
             if (_box.Text.Trim().Length == 0) { _popup.IsOpen = false; return; }
+            var hits = Hits().Take(12).ToList();
             foreach (var hit in hits)
             {
                 var row = new DockPanel();
                 string glyph = hit.Place?.Glyph ?? Ic.Buildings;
                 row.Children.Add(Ui.Icon(glyph, 16, "Brush.Accent").Also(i => { i.Margin = new Thickness(0, 0, 12, 0); DockPanel.SetDock(i, Dock.Left); }));
                 var texts = new StackPanel();
-                texts.Children.Add(Ui.Text(hit.Name, size: 13.5, weight: FontWeights.SemiBold));
-                texts.Children.Add(Ui.Text(hit.Detail, muted: true, size: 12));
+                texts.Children.Add(Ui.Text(hit.Name, size: 13.5, weight: FontWeights.SemiBold).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
+                texts.Children.Add(Ui.Text(hit.Detail, muted: true, size: 12).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
                 row.Children.Add(texts);
-                var b = new Button { Style = Ui.S("BaseButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 10, 7), Width = Math.Max(260, ActualWidth - 14) };
+                var b = new Button { Style = Ui.S("BaseButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 10, 7), Width = Math.Max(300, ActualWidth - 14) };
                 var h = hit;
                 b.Click += (_, _) => Pick(h);
                 _results.Children.Add(b);
             }
-            if (hits.Count == 0)
-                _results.Children.Add(Ui.Wrap($"No sample places or cities match \"{_box.Text.Trim()}\". Searching any address or business is coming soon.", muted: true, size: 12.5)
-                    .Also(t => { t.Margin = new Thickness(10, 8, 10, 8); t.MaxWidth = Math.Max(240, ActualWidth - 30); }));
+            string footer = _searching ? "Searching OpenStreetMap…"
+                : hits.Count == 0 ? (GeoSearch.Offline ? $"No sample places or cities match \"{_box.Text.Trim()}\"." : $"Nothing found for \"{_box.Text.Trim()}\". Check the spelling, or connect to the internet to search everywhere.")
+                : "Search by OpenStreetMap";
+            _results.Children.Add(Ui.Wrap(footer, muted: true, size: 11.5).Also(t => { t.Margin = new Thickness(10, 6, 10, 4); t.MaxWidth = Math.Max(280, ActualWidth - 30); }));
             _popup.IsOpen = true;
         }
 
         private void Pick(SearchHit hit)
         {
             _popup.IsOpen = false;
+            _debounce.Stop();
+            _cts?.Cancel();
+            _onlineFor = hit.Name;
             _box.Text = hit.Name;
             _picked(hit);
         }
@@ -164,6 +220,16 @@ public static class PlaceUi
         coords.Children.Add(Ui.Icon(Ic.Location, 14, "Brush.TextMuted").Also(i => { i.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(i, Dock.Left); }));
         coords.Children.Add(Ui.Text(Geo.FormatCoordinates(p.Point), muted: true, size: 12.5));
         root.Children.Add(coords);
+        if (p.OsmUrl is string osm)
+        {
+            var link = new Button { Style = Ui.S("LinkButton"), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0), Margin = new Thickness(0, 6, 0, 0), Content = "View on OpenStreetMap ↗" };
+            link.Click += (_, _) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(osm) { UseShellExecute = true }); }
+                catch { Toaster.Show("Couldn't open the browser."); }
+            };
+            root.Children.Add(link);
+        }
         return root;
     }
 

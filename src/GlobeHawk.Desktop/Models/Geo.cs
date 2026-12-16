@@ -135,7 +135,7 @@ public static class Geo
 /// width ÷ 2π), so both pages show the ground at the same scale.</summary>
 public sealed class Camera
 {
-    public const double MinRadius = 90, MaxRadius = 400_000;
+    public const double MinRadius = 90, MaxRadius = 21_000_000;
 
     public GeoPoint Center { get; set; } = new(-40, 28);
     public double Radius { get; set; } = 300;

@@ -1,6 +1,6 @@
 namespace GlobeHawk.Models;
 
-public enum PlaceKind { Landmark, Park, City, Museum, Nature, Wonder }
+public enum PlaceKind { Landmark, Park, City, Museum, Nature, Wonder, Business, Address }
 
 /// <summary>A place you can fly to, save and (later) get directions to.</summary>
 public sealed class Place
@@ -17,6 +17,8 @@ public sealed class Place
     public double ViewRadius { get; init; } = 60_000;
     /// <summary>A few facts shown on the place card, "Label|Value".</summary>
     public string[] Facts { get; init; } = [];
+    /// <summary>The place on openstreetmap.org, for places found by search or "What's here?".</summary>
+    public string? OsmUrl { get; init; }
 
     public GeoPoint Point => new(Lon, Lat);
 
@@ -27,6 +29,8 @@ public sealed class Place
         PlaceKind.Museum => "Museum",
         PlaceKind.Nature => "Natural wonder",
         PlaceKind.Wonder => "World wonder",
+        PlaceKind.Business => "Business",
+        PlaceKind.Address => "Address",
         _ => "Landmark",
     };
 
@@ -37,6 +41,8 @@ public sealed class Place
         PlaceKind.Museum => Ic.Building,
         PlaceKind.Nature => Ic.Mountain,
         PlaceKind.Wonder => Ic.Sparkle,
+        PlaceKind.Business => Ic.Shop,
+        PlaceKind.Address => Ic.Location,
         _ => Ic.Flag,
     };
 
@@ -47,6 +53,8 @@ public sealed class Place
         PlaceKind.Museum => "#8B5CF6",
         PlaceKind.Nature => "#0E8FA8",
         PlaceKind.Wonder => "#D9822B",
+        PlaceKind.Business => "#C2410C",
+        PlaceKind.Address => "#E0464E",
         _ => "#E0464E",
     };
 

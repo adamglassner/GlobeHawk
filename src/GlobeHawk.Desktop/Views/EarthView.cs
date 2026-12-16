@@ -21,7 +21,7 @@ public sealed class EarthView : UserControl
     private readonly Border _cardHost;
     private readonly ContentControl _card;
     private readonly ContentControl _panelBody;
-    private readonly TextBlock _pointer, _altitude;
+    private readonly TextBlock _pointer, _altitude, _credits;
     private readonly Border _tourBar;
     private readonly TextBlock _tourTitle, _tourStop;
     private readonly Button _tourPlay;
@@ -30,6 +30,7 @@ public sealed class EarthView : UserControl
     public EarthView(Camera camera)
     {
         Globe = new GlobeCanvas(camera) { ShowGrid = App.Settings.ShowGrid };
+        if (Enum.TryParse<MapStyle>(App.Settings.EarthStyle, out var earthStyle)) Globe.WorldStyle = earthStyle;
         var root = new Grid();
         root.Children.Add(Globe);
 
@@ -40,7 +41,7 @@ public sealed class EarthView : UserControl
             StopTour();
             if (hit.Place != null) Globe.FlyTo(hit.Place);
             else { Globe.Selected = null; Globe.FlyTo(hit.Point, hit.Radius); }
-        });
+        }, () => Globe.Camera.Center);
         SearchBox = search;
         panel.Children.Add(search);
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 10) };
@@ -122,19 +123,20 @@ public sealed class EarthView : UserControl
         _pointer = new TextBlock { Foreground = Brushes.White, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 22, 0), Opacity = 0.9 };
         DockPanel.SetDock(_pointer, Dock.Right);
         status.Children.Add(_pointer);
-        status.Children.Add(new TextBlock
+        _credits = new TextBlock
         {
-            Text = "GlobeHawk preview · simplified world outlines (satellite imagery and 3D terrain are coming soon)",
             Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
-        });
+        };
+        status.Children.Add(_credits);
         root.Children.Add(status);
 
         Globe.PointerMoved += p => _pointer.Text = p is GeoPoint g ? Geo.FormatCoordinates(g) : "";
         Globe.ViewChanged += UpdateAltitude;
+        Globe.ViewChanged += UpdateCredits;
         Globe.SelectionChanged += ShowCard;
         Globe.SizeChanged += (_, _) => UpdateAltitude();
-        Loaded += (_, _) => { UpdateAltitude(); Globe.Focus(); };
+        Loaded += (_, _) => { UpdateAltitude(); UpdateCredits(); Globe.Focus(); };
         Unloaded += (_, _) => StopTour();
 
         Content = root;
@@ -283,25 +285,62 @@ public sealed class EarthView : UserControl
     private void StyleMenu(Button anchor)
     {
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
-        void Add(string header, MapStyle? style, string? soon = null)
+        foreach (var style in new[] { MapStyle.Satellite, MapStyle.Clouds, MapStyle.NightLights, MapStyle.Default, MapStyle.Terrain, MapStyle.Simple })
         {
-            var item = new MenuItem { Header = header, IsCheckable = style != null, IsChecked = style == Globe.WorldStyle };
-            item.Click += (_, _) => { if (style is MapStyle s) Globe.WorldStyle = s; else Toaster.Soon(soon!); };
+            var item = new MenuItem { Header = TileLayers.Name(style), IsCheckable = true, IsChecked = style == Globe.WorldStyle };
+            var st = style;
+            item.Click += (_, _) => SetStyle(st);
             menu.Items.Add(item);
         }
-        Add("Satellite look", MapStyle.Satellite);
-        Add("Clean (map colors)", MapStyle.Default);
-        Add("Terrain", MapStyle.Terrain);
         menu.Items.Add(new Separator());
-        Add("Real satellite imagery", null, "Real satellite imagery");
-        Add("3D buildings and terrain", null, "3D buildings and terrain");
-        Add("Clouds", null, "Live clouds");
-        Add("Borders and labels", null, "Country borders and labels");
-        var labels = new MenuItem { Header = "Show city and sea names", IsCheckable = true, IsChecked = Globe.ShowLabels };
+        foreach (var item in LayerToggles(() => { Globe.InvalidateVisual(); UpdateCredits(); })) menu.Items.Add(item);
+        var labels = new MenuItem { Header = "GlobeHawk's city and sea names", IsCheckable = true, IsChecked = Globe.ShowLabels };
         labels.Click += (_, _) => Globe.ShowLabels = !Globe.ShowLabels;
-        menu.Items.Add(new Separator());
         menu.Items.Add(labels);
+        menu.Items.Add(new Separator());
+        var more = new MenuItem { Header = "Layers & imagery…" };
+        more.Click += (_, _) => MainWindow.Instance?.GoTo("layers");
+        menu.Items.Add(more);
         menu.IsOpen = true;
+    }
+
+    /// <summary>Earth's imagery style (saved for next time).</summary>
+    public void SetStyle(MapStyle style)
+    {
+        Globe.WorldStyle = style;
+        App.Settings.EarthStyle = style.ToString();
+        App.Settings.Save();
+        UpdateCredits();
+    }
+
+    /// <summary>The overlay switches shared by Earth's and Maps' menus. Ones that need a key open Layers &amp; imagery
+    /// when there's no key yet.</summary>
+    internal static IEnumerable<MenuItem> LayerToggles(Action changed)
+    {
+        var s = App.Settings;
+        MenuItem Toggle(string header, bool on, Action<bool> set, string? keyName = null)
+        {
+            bool hasKey = keyName == null || s.Key(keyName) != null;
+            var item = new MenuItem { Header = hasKey ? header : header + " (add a free key…)", IsCheckable = hasKey, IsChecked = hasKey && on };
+            item.Click += (_, _) =>
+            {
+                if (!hasKey) { MainWindow.Instance?.GoTo("layers"); return; }
+                set(!on);
+                s.Save();
+                changed();
+            };
+            return item;
+        }
+        yield return Toggle("Borders and roads (on satellite)", s.ShowBorders, v => s.ShowBorders = v);
+        yield return Toggle("Place names (on satellite)", s.ShowPlaceNames, v => s.ShowPlaceNames = v);
+        yield return Toggle("Live traffic", s.ShowTraffic, v => s.ShowTraffic = v, "TomTom");
+        yield return Toggle("Wildfires", s.ShowFires, v => s.ShowFires = v, "FIRMS");
+    }
+
+    private void UpdateCredits()
+    {
+        string credits = Globe.Attribution;
+        _credits.Text = credits.Length > 0 ? credits : "GlobeHawk's built-in world (works offline)";
     }
 
     private void UpdateAltitude()

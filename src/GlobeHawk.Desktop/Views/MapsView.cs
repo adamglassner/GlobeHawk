@@ -11,7 +11,7 @@ namespace GlobeHawk.Views;
 /// <summary>
 /// Maps: a flat world map like Google Maps. The left panel has search, Directions, quick categories and either the
 /// selected place's card or your saved lists; the map has a Layers chooser (Default, Satellite, Terrain, plus
-/// Transit, Traffic and Biking coming soon) bottom left, zoom and Earth view bottom right, and a scale bar.
+/// Transit, Biking, clouds and overlays) bottom left, zoom and Earth view bottom right, and a scale bar.
 /// </summary>
 public sealed class MapsView : UserControl
 {
@@ -20,6 +20,7 @@ public sealed class MapsView : UserControl
     private readonly TextBlock _pointer;
     private readonly Border _layersThumb;
     private readonly TextBlock _layersLabel;
+    private readonly TextBlock _credits;
 
     public MapsView(Camera camera)
     {
@@ -43,7 +44,7 @@ public sealed class MapsView : UserControl
         {
             if (hit.Place != null) Map.FlyTo(hit.Place);
             else { Map.Selected = null; Map.FlyTo(hit.Point, hit.Radius); }
-        });
+        }, () => Map.Camera.Center);
         searchRow.Children.Add(SearchBox);
         head.Children.Add(searchRow);
 
@@ -115,9 +116,14 @@ public sealed class MapsView : UserControl
 
         var hint = new Border { CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 14, 0, 0), Padding = new Thickness(12, 6, 12, 6), Visibility = Visibility.Collapsed };
         hint.SetResourceReference(Border.BackgroundProperty, "Brush.Surface");
-        hint.Child = Ui.Text("Street maps, roads and buildings at this zoom are coming soon.", size: 12.5);
+        hint.Child = Ui.Text("The built-in world has no street detail. Switch to Streets (L) for roads and buildings.", size: 12.5);
         hint.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 2, Opacity = 0.2 };
         mapArea.Children.Add(hint);
+        _credits = new TextBlock { FontSize = 10.5, Margin = new Thickness(8, 2, 8, 3), TextTrimming = TextTrimming.CharacterEllipsis };
+        _credits.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextMuted");
+        var creditsHost = new Border { CornerRadius = new CornerRadius(6, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, MaxWidth = 520, Child = _credits, Opacity = 0.9 };
+        creditsHost.SetResourceReference(Border.BackgroundProperty, "Brush.Surface");
+        mapArea.Children.Add(creditsHost);
         root.Children.Add(mapArea.At(1));
 
         Map.PointerMoved += p =>
@@ -126,7 +132,12 @@ public sealed class MapsView : UserControl
             pointerHost.Visibility = _pointer.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         };
         pointerHost.Visibility = Visibility.Collapsed;
-        Map.ViewChanged += () => hint.Visibility = Map.ZoomLevel > 9 ? Visibility.Visible : Visibility.Collapsed;
+        Map.ViewChanged += () =>
+        {
+            hint.Visibility = Map.WorldStyle == MapStyle.Simple && Map.ZoomLevel > 9 ? Visibility.Visible : Visibility.Collapsed;
+            string credits = Map.Attribution;
+            _credits.Text = credits.Length > 0 ? credits : "GlobeHawk's built-in world (works offline)";
+        };
         Map.SelectionChanged += _ => ShowPanel();
         EventHandler themeChanged = (_, _) => UpdateLayersThumb();
         Loaded += (_, _) => { Map.Focus(); App.ThemeChanged += themeChanged; };
@@ -135,6 +146,7 @@ public sealed class MapsView : UserControl
         Content = root;
         UpdateLayersThumb();
         ShowPanel();
+        Map.Refresh(); // fills in the credits line
     }
 
     public PlaceUi.SearchField SearchBox { get; }
@@ -222,29 +234,22 @@ public sealed class MapsView : UserControl
     private void LayersMenu(Button anchor)
     {
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Top };
-        void Add(string header, MapStyle? style, string? soon = null)
+        foreach (var style in new[] { MapStyle.Default, MapStyle.Satellite, MapStyle.Terrain, MapStyle.Transit, MapStyle.Biking, MapStyle.Clouds, MapStyle.NightLights, MapStyle.Simple })
         {
-            var item = new MenuItem { Header = header, IsCheckable = style != null, IsChecked = style == Map.WorldStyle };
-            item.Click += (_, _) =>
-            {
-                if (style is MapStyle s) SetStyle(s);
-                else Toaster.Soon(soon!);
-            };
+            var item = new MenuItem { Header = TileLayers.Name(style), IsCheckable = true, IsChecked = style == Map.WorldStyle };
+            var st = style;
+            item.Click += (_, _) => SetStyle(st);
             menu.Items.Add(item);
         }
-        Add("Default", MapStyle.Default);
-        Add("Satellite", MapStyle.Satellite);
-        Add("Terrain", MapStyle.Terrain);
         menu.Items.Add(new Separator());
-        Add("Traffic", null, "Live traffic");
-        Add("Transit", null, "Transit lines");
-        Add("Biking", null, "Bike lanes and trails");
-        Add("Street View", null, "Street View coverage");
-        Add("Wildfires and air quality", null, "Wildfire and air quality layers");
-        var labels = new MenuItem { Header = "Labels", IsCheckable = true, IsChecked = Map.ShowLabels };
+        foreach (var item in EarthView.LayerToggles(Map.Refresh)) menu.Items.Add(item);
+        var labels = new MenuItem { Header = "GlobeHawk's city and sea names", IsCheckable = true, IsChecked = Map.ShowLabels };
         labels.Click += (_, _) => Map.ShowLabels = !Map.ShowLabels;
-        menu.Items.Add(new Separator());
         menu.Items.Add(labels);
+        menu.Items.Add(new Separator());
+        var more = new MenuItem { Header = "Layers & imagery…" };
+        more.Click += (_, _) => MainWindow.Instance?.GoTo("layers");
+        menu.Items.Add(more);
         menu.IsOpen = true;
     }
 
@@ -266,7 +271,7 @@ public sealed class MapsView : UserControl
         g.Children.Add(new GeometryDrawing(pal.Land, null, Geometry.Parse("M0,8 C14,4 22,14 30,10 C40,6 44,18 40,26 C36,34 46,40 44,52 C42,60 30,64 20,64 L0,64 Z")));
         g.Children.Add(new GeometryDrawing(pal.Land, null, Geometry.Parse("M50,0 L64,0 L64,30 C58,28 52,20 54,12 C55,7 52,4 50,0 Z")));
         _layersThumb.Background = new DrawingBrush(g) { Stretch = Stretch.Fill };
-        _layersLabel.Text = next == MapStyle.Satellite ? "Satellite" : "Default";
+        _layersLabel.Text = next == MapStyle.Satellite ? "Satellite" : "Streets";
         _layersThumb.Tag = next;
     }
 

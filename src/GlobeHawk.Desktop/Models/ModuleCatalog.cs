@@ -139,8 +139,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "layers", Title = "Layers & imagery", Glyph = Ic.Layers,
-            Tagline = "Satellite imagery, 3D buildings, terrain, borders, weather and more.",
+            Key = "layers", Title = "Layers & imagery", Glyph = Ic.Layers, IsComingSoon = false,
+            Tagline = "Streets, satellite, terrain, transit, biking, clouds, night lights, traffic and wildfires.",
             Description = "Real satellite and aerial imagery, 3D terrain and buildings, historical imagery with a time slider, country borders and place labels, roads, live traffic, transit lines, bike lanes, wildfires, air quality and weather clouds, plus a day and night view with the sun's position.",
             PrimaryAction = "Add layer",
             Kpis = ["Layers on", "Imagery date", "3D coverage"],

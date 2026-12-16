@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using GlobeHawk.Models;
+using GlobeHawk.Services;
 
 namespace GlobeHawk.Views;
 
@@ -130,7 +131,12 @@ public sealed class MapCanvas : GeoCanvas
         var land = Land;
         var lakes = Lakes;
         var landFill = pal.LandByLatitude ?? pal.Land;
-        for (double left = firstLeft; left < w; left += W)
+        var tiles = Tiles;
+        TilesMissing = 0;
+        TilesDrawn = 0;
+        // The built-in world is the fallback under the tiles; up close (where it's too coarse to help) it's skipped.
+        bool drawVector = layer != null || tiles.Base == null || W < 4_000_000 || TileService.LooksOffline;
+        for (double left = firstLeft; drawVector && left < w; left += W)
         {
             dc.PushTransform(new MatrixTransform(W, 0, 0, W, left, top));
             if (layer != null) DrawCountries(dc, layer, countryColors, W, left, top, w, h);
@@ -144,13 +150,58 @@ public sealed class MapCanvas : GeoCanvas
             dc.Pop();
         }
 
-        if (ShowLabels) DrawLabels(dc, pal, w, h);
-        foreach (var place in Pins.OrderBy(x => x == Selected))
+        if (layer == null)
+        {
+            if (tiles.Base != null) DrawTiles(dc, tiles.Base, W, cx, cy, w, h);
+            foreach (var overlay in tiles.Overlays) DrawTiles(dc, overlay, W, cx, cy, w, h);
+        }
+
+        if (ShowLabels && !tiles.HasLabels) DrawLabels(dc, pal, w, h);
+        foreach (var place in PinsToDraw)
             if (ToScreen(place.Point) is Point p && p.X > -40 && p.Y > -10 && p.X < w + 40 && p.Y < h + 40)
                 DrawPin(dc, place, p, showLabel: ZoomLevel > 5.2);
 
         if (ShowScaleBar) DrawScaleBar(dc, pal, w, h);
         DrawHoverLabel(dc);
+    }
+
+    /// <summary>Draws one tile layer. Tiles that aren't ready yet are filled in from a lower zoom level already in
+    /// memory (blurrier, but no holes) and fetched in the background.</summary>
+    private void DrawTiles(DrawingContext dc, TileSource source, double W, double cx, double cy, double w, double h)
+    {
+        int z = TileService.ZoomFor(W, source);
+        int n = 1 << z;
+        double size = W / n;
+        double left = w / 2 - cx, top = h / 2 - cy;
+        int x0 = (int)Math.Floor(-left / size), x1 = (int)Math.Floor((w - left) / size);
+        int y0 = Math.Max(0, (int)Math.Floor(-top / size)), y1 = Math.Min(n - 1, (int)Math.Floor((h - top) / size));
+        if (x1 - x0 > 64 || y1 - y0 > 64) return; // never more than a screenful
+        if (source.Opacity < 1) dc.PushOpacity(source.Opacity);
+        for (int ty = y0; ty <= y1; ty++)
+            for (int tx = x0; tx <= x1; tx++)
+            {
+                var rect = new Rect(left + tx * size, top + ty * size, size + 0.6, size + 0.6);
+                var tile = TileService.Get(source, z, tx, ty);
+                if (tile != null)
+                {
+                    dc.DrawImage(tile.Image, rect);
+                    TilesDrawn++;
+                    continue;
+                }
+                TilesMissing++;
+                for (int k = 1; k <= 6 && z - k >= 0; k++)
+                {
+                    int f = 1 << k;
+                    int px = (int)Math.Floor((double)tx / f), py = ty / f;
+                    var parent = TileService.Peek(source, z - k, px, py);
+                    if (parent == null) continue;
+                    dc.PushClip(new RectangleGeometry(rect));
+                    dc.DrawImage(parent.Image, new Rect(left + px * size * f, top + py * size * f, size * f + 0.6, size * f + 0.6));
+                    dc.Pop();
+                    break;
+                }
+            }
+        if (source.Opacity < 1) dc.Pop();
     }
 
     /// <summary>False hides the scale bar (World holidays, where the map is about countries, not distances).</summary>
@@ -215,7 +266,7 @@ public sealed class MapCanvas : GeoCanvas
         double miles = Geo.NiceNumber(maxPx * mpp / Geo.MetersPerMile);
         double km = Geo.NiceNumber(maxPx * mpp / 1000);
         double miPx = miles * Geo.MetersPerMile / mpp, kmPx = km * 1000 / mpp;
-        double right = w - 76, y = h - 30;
+        double right = w - 76, y = h - 46;
         var pen = new Pen(pal.CityText, 1.6);
         var x0 = right - Math.Max(miPx, kmPx);
         dc.DrawRoundedRectangle(pal.Halo, null, new Rect(x0 - 8, y - 24, Math.Max(miPx, kmPx) + 58, 46), 6, 6);

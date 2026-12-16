@@ -80,6 +80,9 @@ public static class Screenshots
                 await Capture(window, $"{n++:00}-maps-europe-terrain-{m}");
                 maps.SetStyle(MapStyle.Default);
             }
+
+            window.GoTo("layers", force: true);
+            await Capture(window, $"{n++:00}-layers-{m}");
         }
         return _failures;
     }

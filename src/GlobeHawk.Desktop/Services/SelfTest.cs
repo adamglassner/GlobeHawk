@@ -63,6 +63,19 @@ public static class SelfTest
         if (!condition) throw new InvalidOperationException(message);
     }
 
+    /// <summary>A solid 256 × 256 PNG, standing in for a downloaded map tile.</summary>
+    private static byte[] FakeTile(System.Windows.Media.Color color)
+    {
+        var pixels = new int[256 * 256];
+        Array.Fill(pixels, (color.A << 24) | (color.R << 16) | (color.G << 8) | color.B);
+        var bmp = System.Windows.Media.Imaging.BitmapSource.Create(256, 256, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, 256 * 4);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var ms = new MemoryStream();
+        enc.Save(ms);
+        return ms.ToArray();
+    }
+
     private static bool Near(double a, double b, double tolerance) => Math.Abs(a - b) <= tolerance;
 
     public static Task Idle() => Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle).Task;
@@ -436,6 +449,171 @@ public static class SelfTest
             Expect(maps.SearchBox.ResultCount == 1, "search for grand canyon");
             maps.SearchBox.Text = "";
         });
+
+        // ----- Tiles, imagery and online search (with a fake internet) -----
+
+        await Check("tile addresses", () =>
+        {
+            Expect(TileSources.Streets.UrlFor(3, 4, 5, null) == "https://tile.openstreetmap.org/3/4/5.png", TileSources.Streets.UrlFor(3, 4, 5, null));
+            Expect(TileSources.Terrain.UrlFor(2, 1, 1, null) == "https://c.tile.opentopomap.org/2/1/1.png", TileSources.Terrain.UrlFor(2, 1, 1, null));
+            Expect(TileSources.BlueMarble.UrlFor(2, 3, 1, null).EndsWith("/2/1/3.jpeg"), "GIBS tiles are z/y/x");
+            Expect(TileSources.Clouds.UrlFor(1, 0, 0, null).Contains("/" + TileSource.ImageryDate + "/"), "clouds use yesterday's date");
+            Expect(TileSources.SatelliteHd.UrlFor(1, 0, 0, "a b").EndsWith("?key=a%20b"), "keys are escaped");
+            string fires = TileSources.Fires.UrlFor(0, 0, 0, "K");
+            Expect(fires.Contains("BBOX=-20037508.343,-20037508.343,20037508.343,20037508.343"), fires);
+            string fires2 = TileSources.Fires.UrlFor(1, 1, 0, "K");
+            Expect(fires2.Contains("BBOX=0,0,20037508.343,20037508.343"), fires2);
+            Expect(TileService.ZoomFor(256, TileSources.Streets) == 0 && TileService.ZoomFor(256 * 1024, TileSources.Streets) == 10, "zoom for world width");
+            Expect(TileService.ZoomFor(256 * 1e6, TileSources.BlueMarble) == 8, "zoom is limited by the source");
+        });
+
+        await Check("layers pick the right sources", () =>
+        {
+            var st = App.Settings;
+            var keys = new Dictionary<string, string>(st.ApiKeys);
+            bool borders = st.ShowBorders, names = st.ShowPlaceNames, traffic = st.ShowTraffic, fires = st.ShowFires;
+            try
+            {
+                st.ApiKeys.Clear();
+                st.ShowBorders = st.ShowPlaceNames = st.ShowTraffic = st.ShowFires = true;
+                Expect(TileLayers.BaseFor(MapStyle.Satellite) == TileSources.BlueMarble, "free satellite without a key");
+                var sat = TileLayers.For(MapStyle.Satellite);
+                Expect(sat.Overlays.Contains(TileSources.Borders) && sat.Overlays.Contains(TileSources.Labels) && sat.HasLabels, "borders and names over satellite");
+                Expect(!sat.Overlays.Contains(TileSources.Traffic) && !sat.Overlays.Contains(TileSources.Fires), "traffic and fires need keys");
+                Expect(TileLayers.For(MapStyle.Default).Base == TileSources.Streets && TileLayers.For(MapStyle.Default).Overlays.Count == 0, "streets has no extra overlays");
+                Expect(TileLayers.For(MapStyle.Simple) == TileLayers.None, "the built-in style uses no tiles");
+                st.ApiKeys["MapTiler"] = "k1"; st.ApiKeys["TomTom"] = "k2"; st.ApiKeys["FIRMS"] = " ";
+                Expect(TileLayers.BaseFor(MapStyle.Satellite) == TileSources.SatelliteHd && TileLayers.Name(MapStyle.Satellite) == "Satellite HD", "HD with a key");
+                var withKeys = TileLayers.For(MapStyle.Default);
+                Expect(withKeys.Overlays.Contains(TileSources.Traffic) && !withKeys.Overlays.Contains(TileSources.Fires), "traffic with a key; a blank key doesn't count");
+                Expect(withKeys.Attribution.Contains("OpenStreetMap") && withKeys.Attribution.Contains("TomTom"), withKeys.Attribution);
+            }
+            finally
+            {
+                st.ApiKeys.Clear();
+                foreach (var kv in keys) st.ApiKeys[kv.Key] = kv.Value;
+                st.ShowBorders = borders; st.ShowPlaceNames = names; st.ShowTraffic = traffic; st.ShowFires = fires;
+            }
+        });
+
+        var requested = new System.Collections.Concurrent.ConcurrentBag<string>();
+        TileService.FakeDownloader = url => { requested.Add(url); return FakeTile(url.Contains("openstreetmap") ? System.Windows.Media.Colors.Orange : System.Windows.Media.Colors.SeaGreen); };
+        try
+        {
+            async Task WaitFor(Func<bool> done, GeoCanvas canvas)
+            {
+                for (int i = 0; i < 60 && !done(); i++) { await Task.Delay(100); canvas.InvalidateVisual(); await Idle(); }
+            }
+
+            await Check("Maps draws street map tiles", async () =>
+            {
+                var maps = await Open<MapsView>(window, "maps");
+                maps.SetStyle(MapStyle.Default);
+                window.Camera.Set(SamplePlaces.GoldenGate.Point, 300_000);
+                maps.Map.InvalidateVisual();
+                await Idle();
+                await WaitFor(() => maps.Map.TilesDrawn > 0 && maps.Map.TilesMissing == 0, maps.Map);
+                Expect(maps.Map.TilesDrawn >= 4, $"{maps.Map.TilesDrawn} tiles drawn, {maps.Map.TilesMissing} missing");
+                Expect(maps.Map.TilesMissing == 0, $"{maps.Map.TilesMissing} tiles still missing");
+                Expect(requested.Any(u => u.StartsWith("https://tile.openstreetmap.org/")), "asked OpenStreetMap for tiles");
+                Expect(maps.Map.Attribution.Contains("OpenStreetMap"), $"credits say {maps.Map.Attribution}");
+                maps.SetStyle(MapStyle.Simple);
+                await Idle();
+                Expect(maps.Map.Attribution.Length == 0, "the built-in style needs no credits");
+                maps.SetStyle(MapStyle.Default);
+            });
+
+            await Check("Earth draws satellite imagery", async () =>
+            {
+                var earth = await Open<EarthView>(window, "earth");
+                earth.SetStyle(MapStyle.Satellite);
+                window.Camera.Set(SamplePlaces.Fuji.Point, 2_000);
+                earth.Globe.InvalidateVisual();
+                await Idle();
+                await WaitFor(() => earth.Globe.TilesDrawn > 0 && earth.Globe.TilesMissing == 0, earth.Globe);
+                Expect(earth.Globe.TilesDrawn > 0, $"no imagery drawn ({earth.Globe.TilesMissing} missing)");
+                Expect(requested.Any(u => u.Contains("BlueMarble_ShadedRelief")), "asked NASA for imagery");
+                Expect(earth.Globe.Attribution.Contains("NASA"), $"credits say {earth.Globe.Attribution}");
+                foreach (var style in new[] { MapStyle.Clouds, MapStyle.NightLights, MapStyle.Default, MapStyle.Terrain, MapStyle.Simple, MapStyle.Satellite })
+                {
+                    earth.SetStyle(style);
+                    await Idle();
+                }
+            });
+        }
+        finally
+        {
+            TileService.FakeDownloader = null;
+            TileService.ClearMemory();
+        }
+
+        await Check("search results from OpenStreetMap", async () =>
+        {
+            const string photon = """
+                {"features":[
+                 {"geometry":{"coordinates":[-122.4194,37.7793]},"properties":{"osm_type":"N","osm_id":123,"osm_key":"amenity","osm_value":"restaurant","name":"Zuni Cafe","housenumber":"1658","street":"Market Street","city":"San Francisco","state":"California","country":"United States","postcode":"94102","type":"house"}},
+                 {"geometry":{"coordinates":[-0.1276,51.5072]},"properties":{"osm_type":"R","osm_id":65606,"osm_key":"place","osm_value":"city","name":"London","country":"United Kingdom","extent":[-0.51,51.69,0.33,51.28],"type":"city"}},
+                 {"geometry":{"coordinates":[2.35,48.85]},"properties":{"street":"Rue de Rivoli","housenumber":"10","city":"Paris","country":"France","osm_key":"building","osm_value":"house"}}
+                ]}
+                """;
+            var found = GeoSearch.ParsePhoton(photon);
+            Expect(found.Count == 3, $"{found.Count} results");
+            Expect(found[0].Name == "Zuni Cafe" && found[0].Kind == PlaceKind.Business && found[0].Area.StartsWith("1658 Market Street, San Francisco"), $"{found[0].Name} / {found[0].Kind} / {found[0].Area}");
+            Expect(found[0].OsmUrl == "https://www.openstreetmap.org/node/123", found[0].OsmUrl ?? "no link");
+            Expect(found[0].ViewRadius > found[1].ViewRadius, "a restaurant zooms in closer than a city");
+            Expect(found[1].Kind == PlaceKind.City, $"London is a {found[1].Kind}");
+            Expect(found[2].Name == "10 Rue de Rivoli" && found[2].Kind == PlaceKind.Address, $"{found[2].Name} / {found[2].Kind}");
+            Expect(GeoSearch.ParsePhoton("{}").Count == 0 && GeoSearch.ParsePhoton(null).Count == 0, "empty responses");
+
+            GeoSearch.FakeWeb = url => url.StartsWith("https://photon.komoot.io/api/?q=zuni") ? photon : null;
+            try
+            {
+                var maps = await Open<MapsView>(window, "maps");
+                maps.SearchBox.Text = "zuni";
+                await maps.SearchBox.SearchOnlineAsync();
+                Expect(maps.SearchBox.ResultCount == 3, $"{maps.SearchBox.ResultCount} results in the search box");
+                maps.SearchBox.Text = "";
+            }
+            finally { GeoSearch.FakeWeb = null; }
+        });
+
+        await Check("What's here?", async () =>
+        {
+            const string nominatim = """
+                {"osm_type":"way","osm_id":42,"category":"tourism","type":"attraction","name":"Pier 39","display_name":"Pier 39, The Embarcadero, San Francisco, California, United States",
+                 "address":{"road":"The Embarcadero","city":"San Francisco","state":"California","country":"United States","postcode":"94133"},
+                 "boundingbox":["37.8077","37.8102","-122.4113","-122.4087"]}
+                """;
+            var spot = new GeoPoint(-122.41, 37.809);
+            var here = GeoSearch.ParseNominatim(nominatim, spot) ?? throw new InvalidOperationException("nothing parsed");
+            Expect(here.Name == "Pier 39" && here.Area.StartsWith("The Embarcadero, San Francisco"), $"{here.Name} / {here.Area}");
+            Expect(here.Point.Lat == spot.Lat && here.OsmUrl == "https://www.openstreetmap.org/way/42", "pinned where you clicked");
+            Expect(GeoSearch.ParseNominatim("""{"error":"Unable to geocode"}""", spot) == null, "nothing here");
+
+            GeoSearch.FakeWeb = url => url.StartsWith("https://nominatim.openstreetmap.org/reverse?") ? nominatim : null;
+            try
+            {
+                var maps = await Open<MapsView>(window, "maps");
+                await maps.Map.WhatsHereAsync(spot);
+                Expect(maps.Map.Selected?.Name == "Pier 39", $"selected {maps.Map.Selected?.Name}");
+                Expect(!maps.Map.Pins.Contains(maps.Map.Selected!), "a looked-up place is drawn without being a saved pin");
+                await Idle();
+                maps.Map.Selected = null;
+            }
+            finally { GeoSearch.FakeWeb = null; }
+        });
+
+        foreach (var mode in new[] { AppTheme.Light, AppTheme.Dark })
+        {
+            App.ApplyTheme(mode);
+            await Check($"{mode}: Layers & imagery page", async () =>
+            {
+                var layers = await Open<LayersView>(window, "layers");
+                await Idle();
+                Expect(layers.CacheText.Contains("of maps on this PC"), $"cache line says {layers.CacheText}");
+            });
+        }
+        App.ApplyTheme(AppTheme.Light);
 
         await Check("Saved: filters and mini maps", async () =>
         {

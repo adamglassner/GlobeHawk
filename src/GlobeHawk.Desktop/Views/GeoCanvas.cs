@@ -21,9 +21,23 @@ public abstract class GeoCanvas : FrameworkElement
         Focusable = true;
         FocusVisualStyle = null;
         Cursor = Cursors.Hand;
-        Loaded += (_, _) => App.ThemeChanged += OnThemeChanged;
-        Unloaded += (_, _) => { StopFlight(); App.ThemeChanged -= OnThemeChanged; };
+        Loaded += (_, _) => { App.ThemeChanged += OnThemeChanged; TileService.TilesArrived += OnTilesArrived; };
+        Unloaded += (_, _) => { StopFlight(); App.ThemeChanged -= OnThemeChanged; TileService.TilesArrived -= OnTilesArrived; };
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Linear);
     }
+
+    private void OnTilesArrived() { if (IsVisible && TilesMissing > 0) InvalidateVisual(); }
+
+    /// <summary>The map tiles this canvas draws (none for World holidays, which has its own country map).</summary>
+    public TileLayers Tiles => Countries != null ? TileLayers.None : TileLayers.For(WorldStyle);
+
+    /// <summary>Credits for the tiles on screen.</summary>
+    public string Attribution => Tiles.Attribution;
+
+    /// <summary>Tiles that weren't ready in the last frame (still downloading or unavailable).</summary>
+    public int TilesMissing { get; protected set; }
+    /// <summary>Tiles drawn in the last frame.</summary>
+    public int TilesDrawn { get; protected set; }
 
     private void OnThemeChanged(object? sender, EventArgs e) => Redraw();
 
@@ -43,6 +57,11 @@ public abstract class GeoCanvas : FrameworkElement
     public event Action<HolidayCountry>? CountryClicked;
     /// <summary>Where the mouse is, for the hover label.</summary>
     protected Point? HoverPoint;
+
+    /// <summary>The pins to draw this frame: every pin plus the selected place (a search result, for example),
+    /// with the selected one last so it's on top.</summary>
+    protected IEnumerable<Place> PinsToDraw =>
+        (Selected != null && !Pins.Contains(Selected) ? Pins.Append(Selected) : Pins).OrderBy(x => x == Selected);
 
     /// <summary>Places drawn as pins.</summary>
     public IReadOnlyList<Place> Pins { get; set; } = SamplePlaces.All;
@@ -88,6 +107,9 @@ public abstract class GeoCanvas : FrameworkElement
     }
 
     protected GeoPalette Palette => GeoPalette.For(WorldStyle, App.IsDark);
+
+    /// <summary>Redraws and tells the page the view may have changed (after a layer or style change).</summary>
+    public void Refresh() => Redraw();
 
     protected void Redraw()
     {
@@ -258,6 +280,49 @@ public abstract class GeoCanvas : FrameworkElement
         base.OnMouseLeave(e);
         PointerMoved?.Invoke(null);
         if (Countries?.Hover != null) { Countries.Hover = null; InvalidateVisual(); }
+    }
+
+    /// <summary>Right-click: What's here?, copy the coordinates, center or zoom in there.</summary>
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonUp(e);
+        if (Countries != null || FromScreen(e.GetPosition(this)) is not GeoPoint at) return;
+        e.Handled = true;
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = this };
+        void Add(string header, Action action)
+        {
+            var item = new System.Windows.Controls.MenuItem { Header = header };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Add("What's here?", async () => await WhatsHereAsync(at));
+        Add($"Copy {Geo.FormatCoordinates(at, 5)}", () =>
+        {
+            try { Clipboard.SetText(Geo.FormatCoordinates(at, 5)); Toaster.Show("Coordinates copied."); }
+            catch { Toaster.Show("Couldn't copy right now. Try again."); }
+        });
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        Add("Center here", () => FlyTo(at, Camera.Radius));
+        Add("Zoom in here", () => FlyTo(at, Camera.Radius * 4));
+        MenuBuilding?.Invoke(menu, at);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Lets a page add its own items (Directions from/to here…) to the right-click menu.</summary>
+    public event Action<System.Windows.Controls.ContextMenu, GeoPoint>? MenuBuilding;
+
+    /// <summary>Looks up what's at a point and selects it (a pin and its card).</summary>
+    public async Task WhatsHereAsync(GeoPoint at)
+    {
+        int detail = (int)Math.Round(Math.Log2(Math.Max(256, 2 * Math.PI * Camera.Radius) / 256)) + 1;
+        Toaster.Show("Looking up what's here…");
+        var place = await GeoSearch.WhatsHereAsync(at, detail);
+        if (place == null)
+        {
+            Toaster.Show(GeoSearch.Offline ? "Looking up places needs the internet." : "Couldn't find anything here. Check your internet connection, or try another spot.");
+            return;
+        }
+        Selected = place;
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)

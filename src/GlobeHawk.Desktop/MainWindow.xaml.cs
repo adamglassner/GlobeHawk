@@ -85,6 +85,7 @@ public partial class MainWindow : Window
             "maps" => new MapsView(Camera),
             "saved" => new SavedView(),
             "holidays" => new HolidaysView(),
+            "layers" => new LayersView(),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
