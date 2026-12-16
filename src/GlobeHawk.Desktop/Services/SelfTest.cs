@@ -1109,6 +1109,47 @@ public static class SelfTest
             Expect(Library.Labels.Count == 0, "start over clears labels");
         });
 
+        await Check("Directions: save as a trip, print, send to mobile", async () =>
+        {
+            Library.Reset();
+            Routing.FakeWeb = url => url.Contains("routed-bike") ? osrm : null;
+            try
+            {
+                window.GoTo("directions", force: true);
+                await Idle();
+                var maps = (MapsView)window.CurrentPage!;
+                var d = maps.Directions!;
+                d.SetMode(TravelMode.Bike);
+                await d.SetTrip("Ferry Building", new GeoPoint(-122.42, 37.77), "Civic Center", new GeoPoint(-122.41, 37.78));
+                await Idle();
+                Expect(d.Routes.Count == 2, $"routes: {d.Message}");
+                var trip = d.SaveTrip("Ride to Civic Center");
+                Expect(trip.IsTrip && trip.Mode == "Bike" && trip.Places.Count == 2 && trip.Places[1].Name == "Civic Center" && trip.Note.StartsWith("Bike · ") && Library.Lists.Contains(trip), $"trip {trip.Mode} {trip.Places.Count} {trip.Note}");
+                var doc = d.DirectionsDocument(d.Routes[0]);
+                var text = new System.Windows.Documents.TextRange(doc.ContentStart, doc.ContentEnd).Text;
+                Expect(text.Contains("Ferry Building to Civic Center") && text.Contains("Turn left onto 5th Street") && text.Contains("Arrive at your destination"), text);
+                Expect(doc.Blocks.OfType<System.Windows.Documents.BlockUIContainer>().Any(), "the map is on the page");
+                bool soon = false;
+                void Find(DependencyObject o)
+                {
+                    if (o is System.Windows.Controls.Button { Tag: string tag } && tag.StartsWith("Send to mobile")) soon = true;
+                    foreach (var c in LogicalTreeHelper.GetChildren(o).OfType<DependencyObject>()) Find(c);
+                }
+                Find(d);
+                Expect(soon, "Send to mobile is there (coming soon)");
+                maps.ShowHome();
+
+                App.Settings.TravelMode = "Drive";
+                window.DirectionsForTrip(trip);
+                await Idle();
+                var d2 = ((MapsView)window.CurrentPage!).Directions!;
+                if (d2.Pending != null) await d2.Pending;
+                Expect(d2.Mode == TravelMode.Bike && d2.Routes.Count == 2, $"opening the trip brings back the ride: {d2.Mode} {d2.Routes.Count} {d2.Message}");
+                ((MapsView)window.CurrentPage!).ShowHome();
+            }
+            finally { Routing.FakeWeb = null; App.Settings.TravelMode = "Drive"; Library.Reset(); }
+        });
+
         await Check("Saved: filters and mini maps", async () =>
         {
             var saved = await Open<SavedView>(window, "saved");

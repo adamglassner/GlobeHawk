@@ -82,6 +82,8 @@ public sealed class SavedList
     public required string Color { get; set; }
     public string Note { get; set; } = "";
     public bool IsTrip { get; set; }
+    /// <summary>For a trip saved from Directions: how you're traveling (Drive, Walk, Bike, Fly).</summary>
+    public string Mode { get; set; } = "";
     public List<Place> Places { get; set; } = [];
 }
 

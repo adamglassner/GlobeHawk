@@ -314,7 +314,7 @@ public sealed class MapsView : UserControl
         sp.Children.Add(new TextBlock { Text = l.Name, FontSize = 19, FontWeight = FontWeights.Bold }.Also(t => { t.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont"); t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text"); }));
         sp.Children.Add(Ui.Text($"{l.Places.Count} places · {l.Note}", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 2, 0, 12)));
         if (l.IsTrip)
-            sp.Children.Add(DirectionsPanel.SmallButton(Ic.Route, "Get directions for this trip", () => _ = ShowDirections().SetStops(l.Places)).Also(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 0, 0, 12); }));
+            sp.Children.Add(DirectionsPanel.SmallButton(Ic.Route, "Get directions for this trip", () => _ = ShowDirections().SetStops(l.Places, l.Mode)).Also(b => { b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 0, 0, 12); }));
         int n = 1;
         Place? prev = null;
         foreach (var p in l.Places)

@@ -167,9 +167,15 @@ public sealed class DirectionsPanel : UserControl
         return Pending = Compute();
     }
 
-    /// <summary>Sets every stop at once (a saved trip).</summary>
-    public Task SetStops(IReadOnlyList<Place> places)
+    /// <summary>Sets every stop at once (a saved trip), optionally with how to travel.</summary>
+    public Task SetStops(IReadOnlyList<Place> places, string? mode = null)
     {
+        if (Enum.TryParse<TravelMode>(mode, out var m) && m != Mode)
+        {
+            Mode = m;
+            if (_modeButtons.TryGetValue(m, out var rb)) rb.IsChecked = true;
+            _cts?.Cancel();
+        }
         _stops.Clear();
         foreach (var p in places) _stops.Add(new Stop { Name = p.Name, Point = p.Point });
         while (_stops.Count < 2) _stops.Add(new Stop());
@@ -319,6 +325,14 @@ public sealed class DirectionsPanel : UserControl
         if (_chosen >= _routes.Count) return;
         var route = _routes[_chosen];
         var actions = new WrapPanel { Margin = new Thickness(0, 4, 0, 10) };
+        actions.Children.Add(SmallButton(Ic.Save, "Save as a trip", () =>
+        {
+            string suggested = $"{_stops[0].Name} to {_stops[^1].Name}";
+            if (ShareUi.Ask("Save as a trip", "Name the trip", suggested, "Save") is { Length: > 0 } name) SaveTrip(name);
+        }));
+        actions.Children.Add(SmallButton(Ic.Print, "Print", () => PrintDirections(route)));
+        actions.Children.Add(Ui.SoonButton("Send to mobile (sending directions to the GlobeHawk phone app)", Ic.Phone, "Send to mobile", "GhostButton",
+            "Send these directions to the GlobeHawk mobile app (coming soon)").Also(b => { b.Padding = new Thickness(10, 4, 12, 4); b.MinHeight = 30; b.Margin = new Thickness(0, 0, 6, 6); }));
         actions.Children.Add(SmallButton(Ic.Globe, "Fly it on Earth", () => FlyOnEarth(route)));
         actions.Children.Add(SmallButton(Ic.Copy, "Copy directions", () =>
         {
@@ -345,6 +359,71 @@ public sealed class DirectionsPanel : UserControl
             ? "Flight times are estimates: the shortest path at about 500 mph, plus time for takeoff and landing."
             : "Routes by OSRM on OpenStreetMap data (FOSSGIS). Check road signs and conditions; live traffic isn't included in times.";
         _results.Children.Add(Ui.Wrap(source, muted: true, size: 11.5).Also(t => t.Margin = new Thickness(0, 10, 0, 0)));
+    }
+
+    /// <summary>Saves the stops (and how you're traveling) as a trip in Saved; Get directions on it brings this
+    /// route back.</summary>
+    public SavedList SaveTrip(string name)
+    {
+        var l = Library.NewList(name, isTrip: true);
+        l.Mode = Mode.ToString();
+        if (_chosen < _routes.Count) l.Note = $"{Mode} · {_routes[_chosen].Summary}";
+        for (int i = 0; i < _stops.Count; i++)
+            if (_stops[i].Point is GeoPoint p)
+                l.Places.Add(new Place
+                {
+                    Id = $"trip:{l.Id}:{i}", Name = _stops[i].Name.Length > 0 ? _stops[i].Name : Geo.FormatCoordinates(p),
+                    Area = i == 0 ? "Start" : i == _stops.Count - 1 ? "Destination" : $"Stop {i}", Lat = p.Lat, Lon = p.Lon, Kind = PlaceKind.Address, ViewRadius = 3_000_000,
+                });
+        Library.Save();
+        Toaster.Show($"Saved the trip {l.Name}. Find it in Saved.");
+        return l;
+    }
+
+    /// <summary>A printable page: the trip, the map of the route and every turn.</summary>
+    public System.Windows.Documents.FlowDocument DirectionsDocument(Route r)
+    {
+        var doc = new System.Windows.Documents.FlowDocument { FontFamily = new FontFamily("Segoe UI"), FontSize = 12, PagePadding = new Thickness(56), ColumnWidth = double.PositiveInfinity, Background = Brushes.White, Foreground = Brushes.Black };
+        string from = _stops[0].Name, to = _stops[^1].Name;
+        doc.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run($"{from} to {to}")) { FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+        var us = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        string stops = _stops.Count > 2 ? $" · via {string.Join(", ", _stops.Skip(1).Take(_stops.Count - 2).Select(s => s.Name))}" : "";
+        doc.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run(
+            $"{r.Mode} · {r.Summary}{(r.Via.Length > 0 ? " · " + r.Via : "")}{stops}\nLeave {DateTime.Now.ToString("h:mm tt", us)}, arrive around {DateTime.Now.AddSeconds(r.Seconds).ToString("h:mm tt", us)} · printed {DateTime.Now.ToString("MMMM d, yyyy", us)}"))
+            { Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 12) });
+        if (_map.ActualWidth > 10)
+        {
+            var shot = ShareUi.Snapshot(_map, 1.5);
+            double w = 500, h = w * _map.ActualHeight / _map.ActualWidth;
+            doc.Blocks.Add(new System.Windows.Documents.BlockUIContainer(new System.Windows.Controls.Image { Source = shot, Width = w, Height = Math.Min(h, 340), Stretch = Stretch.UniformToFill }) { Margin = new Thickness(0, 0, 0, 14) });
+        }
+        var list = new System.Windows.Documents.List { MarkerStyle = TextMarkerStyle.Decimal, Margin = new Thickness(0), Padding = new Thickness(24, 0, 0, 0) };
+        foreach (var s in r.Steps)
+        {
+            var para = new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run(s.Instruction)) { Margin = new Thickness(0, 0, 0, 5) };
+            if (s.Meters > 0) para.Inlines.Add(new System.Windows.Documents.Run($"   {Geo.FormatDistance(s.Meters)}") { Foreground = Brushes.DimGray });
+            list.ListItems.Add(new System.Windows.Documents.ListItem(para));
+        }
+        doc.Blocks.Add(list);
+        doc.Blocks.Add(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run(
+            r.Mode == TravelMode.Fly ? "Flight time is an estimate." : "Directions by OSRM on OpenStreetMap data (© OpenStreetMap contributors). Check road signs and conditions; live traffic isn't included."))
+            { FontSize = 9.5, Foreground = Brushes.Gray, Margin = new Thickness(0, 12, 0, 0) });
+        return doc;
+    }
+
+    private void PrintDirections(Route r)
+    {
+        var dlg = new PrintDialog();
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var doc = DirectionsDocument(r);
+            doc.PageWidth = dlg.PrintableAreaWidth;
+            doc.PageHeight = dlg.PrintableAreaHeight;
+            dlg.PrintDocument(((System.Windows.Documents.IDocumentPaginatorSource)doc).DocumentPaginator, $"Directions to {_stops[^1].Name}");
+            Toaster.Show("Sent the directions to the printer.");
+        }
+        catch (Exception ex) { Toaster.Show("Couldn't print: " + ex.Message); }
     }
 
     public static string AsText(Route r)

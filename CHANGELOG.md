@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 (2026-12-16)
+
+- **Save directions as a trip:** Directions › Save as a trip keeps the stops and how you're traveling (with the time and distance as its note) in Saved; Get directions for this trip brings the same route back.
+- **Print directions:** a page with the trip, leave and arrive times, a map of the route and every numbered turn.
+- **Send to mobile** button in Directions (coming soon: it will send directions to the GlobeHawk mobile app).
+
 ## 0.6.0 (2026-12-16)
 
 - **Home, Work and labeled places:** set Home and Work and label any place with your own name (Parents' house, Gym, School…). Label from a place card's Save menu, by right-clicking the map or globe (Label this spot: Home, Work or a name), or by typing an address in Saved › Labeled.

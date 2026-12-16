@@ -170,7 +170,7 @@ public partial class MainWindow : Window
     public void DirectionsForTrip(SavedList list)
     {
         if (CurrentPage is not MapsView) GoTo("directions");
-        if (CurrentPage is MapsView maps) _ = maps.ShowDirections().SetStops(list.Places);
+        if (CurrentPage is MapsView maps) _ = maps.ShowDirections().SetStops(list.Places, list.Mode);
     }
 
     /// <summary>Opens a KML, KMZ or GPX file in Projects.</summary>
