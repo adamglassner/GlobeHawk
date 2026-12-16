@@ -21,8 +21,8 @@ public abstract class GeoCanvas : FrameworkElement
         Focusable = true;
         FocusVisualStyle = null;
         Cursor = Cursors.Hand;
-        Loaded += (_, _) => { App.ThemeChanged += OnThemeChanged; TileService.TilesArrived += OnTilesArrived; MyLocation.Changed += InvalidateVisual; };
-        Unloaded += (_, _) => { StopFlight(); App.ThemeChanged -= OnThemeChanged; TileService.TilesArrived -= OnTilesArrived; MyLocation.Changed -= InvalidateVisual; };
+        Loaded += (_, _) => { App.ThemeChanged += OnThemeChanged; TileService.TilesArrived += OnTilesArrived; MyLocation.Changed += InvalidateVisual; Library.Changed += InvalidateVisual; };
+        Unloaded += (_, _) => { StopFlight(); App.ThemeChanged -= OnThemeChanged; TileService.TilesArrived -= OnTilesArrived; MyLocation.Changed -= InvalidateVisual; Library.Changed -= InvalidateVisual; };
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Linear);
     }
 
@@ -60,8 +60,20 @@ public abstract class GeoCanvas : FrameworkElement
 
     /// <summary>The pins to draw this frame: every pin plus the selected place (a search result, for example),
     /// with the selected one last so it's on top.</summary>
-    protected IEnumerable<Place> PinsToDraw =>
-        (Selected != null && !Pins.Contains(Selected) ? Pins.Append(Selected) : Pins).OrderBy(x => x == Selected);
+    protected IEnumerable<Place> PinsToDraw
+    {
+        get
+        {
+            IEnumerable<Place> pins = Pins;
+            if (ShowLabeledPlaces && Countries == null)
+                pins = Library.LabelPlaces.Where(l => l.Id != Selected?.Id && !Pins.Any(p => p.Id == l.Id)).Concat(pins);
+            if (Selected != null && !pins.Contains(Selected)) pins = pins.Append(Selected);
+            return pins.OrderBy(x => x == Selected).ToList();
+        }
+    }
+
+    /// <summary>Also draw your Home, Work and labeled places (off for small preview maps).</summary>
+    public bool ShowLabeledPlaces { get; set; } = true;
 
     /// <summary>Lines and shapes drawn on the world (routes, measurements), under the pins.</summary>
     public List<GeoShape> Shapes { get; } = new();
@@ -380,6 +392,21 @@ public abstract class GeoCanvas : FrameworkElement
             menu.Items.Add(item);
         }
         Add("What's here?", async () => await WhatsHereAsync(at));
+        var label = new System.Windows.Controls.MenuItem { Header = "Label this spot" };
+        void Sub(string header, Action action)
+        {
+            var item = new System.Windows.Controls.MenuItem { Header = header };
+            item.Click += (_, _) => action();
+            label.Items.Add(item);
+        }
+        Sub(Library.Home == null ? "Set as Home" : "Move Home here", async () => await LabelSpotAsync(LabelKind.Home, "Home", at));
+        Sub(Library.Work == null ? "Set as Work" : "Move Work here", async () => await LabelSpotAsync(LabelKind.Work, "Work", at));
+        Sub("Give it a name… (Parents' house, Gym…)", async () =>
+        {
+            if (ShareUi.Ask("Label this spot", "What do you call this place?", "", "Save") is { Length: > 0 } name)
+                await LabelSpotAsync(LabelKind.Custom, name, at);
+        });
+        menu.Items.Add(label);
         Add($"Copy {Geo.FormatCoordinates(at, 5)}", () =>
         {
             try { Clipboard.SetText(Geo.FormatCoordinates(at, 5)); Toaster.Show("Coordinates copied."); }
@@ -394,6 +421,17 @@ public abstract class GeoCanvas : FrameworkElement
 
     /// <summary>Lets a page add its own items (Directions from/to here…) to the right-click menu.</summary>
     public event Action<System.Windows.Controls.ContextMenu, GeoPoint>? MenuBuilding;
+
+    /// <summary>Labels a point (looking up its address), then selects it.</summary>
+    public async Task<LabeledPlace> LabelSpotAsync(LabelKind kind, string name, GeoPoint at)
+    {
+        var here = await GeoSearch.WhatsHereAsync(at, 18);
+        string address = here == null ? "" : here.Kind is PlaceKind.Address ? here.Name + (here.Area.Length > 0 ? ", " + here.Area : "") : here.Area.Length > 0 ? here.Area : here.Name;
+        var l = Library.SetLabel(kind, name, at, address);
+        Toaster.Show($"Saved {l.Label}{(address.Length > 0 ? ": " + address : "")}.");
+        Selected = l.AsPlace();
+        return l;
+    }
 
     /// <summary>Looks up what's at a point and selects it (a pin and its card).</summary>
     public async Task WhatsHereAsync(GeoPoint at)

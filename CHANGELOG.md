@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 (2026-12-16)
+
+- **Home, Work and labeled places:** set Home and Work and label any place with your own name (Parents' house, Gym, School…). Label from a place card's Save menu, by right-clicking the map or globe (Label this spot: Home, Work or a name), or by typing an address in Saved › Labeled.
+- Labels have their own icons on every map, come first in search ("hom", "par"; an empty search box lists them), are one-click stops in Directions, name nearby visits in Timeline, show as a chip on place cards, and add "Directions home" to Home.
+- Manage them in Saved › Labeled: Directions, change the address, move to where you are or the middle of the map, rename, copy the address, remove. Kept on this PC with your lists; Start over clears them.
+
 ## 0.5.0 (2026-12-16)
 
 Every "coming soon" now works (part 3).

@@ -1,6 +1,6 @@
 namespace GlobeHawk.Models;
 
-public enum PlaceKind { Landmark, Park, City, Museum, Nature, Wonder, Business, Address }
+public enum PlaceKind { Landmark, Park, City, Museum, Nature, Wonder, Business, Address, Home, Work, Labeled }
 
 /// <summary>A place you can fly to, save and (later) get directions to.</summary>
 public sealed class Place
@@ -31,6 +31,9 @@ public sealed class Place
         PlaceKind.Wonder => "World wonder",
         PlaceKind.Business => "Business",
         PlaceKind.Address => "Address",
+        PlaceKind.Home => "Your home",
+        PlaceKind.Work => "Your work",
+        PlaceKind.Labeled => "Your labeled place",
         _ => "Landmark",
     };
 
@@ -43,6 +46,9 @@ public sealed class Place
         PlaceKind.Wonder => Ic.Sparkle,
         PlaceKind.Business => Ic.Shop,
         PlaceKind.Address => Ic.Location,
+        PlaceKind.Home => Ic.Home,
+        PlaceKind.Work => Ic.Briefcase,
+        PlaceKind.Labeled => Ic.Heart,
         _ => Ic.Flag,
     };
 
@@ -55,6 +61,9 @@ public sealed class Place
         PlaceKind.Wonder => "#D9822B",
         PlaceKind.Business => "#C2410C",
         PlaceKind.Address => "#E0464E",
+        PlaceKind.Home => "#1A73E8",
+        PlaceKind.Work => "#7B4F2C",
+        PlaceKind.Labeled => "#D6336C",
         _ => "#E0464E",
     };
 

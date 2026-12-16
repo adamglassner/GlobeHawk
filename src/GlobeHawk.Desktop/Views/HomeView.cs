@@ -17,7 +17,7 @@ public sealed class HomeView : UserControl
     {
         HeroGlobe = new GlobeCanvas(new Camera { Center = new GeoPoint(-60, 22), Radius = 92 })
         {
-            Width = 210, Height = 210, ShowSpace = false, ShowLabels = false, IsHitTestVisible = false, Pins = [], AutoSpin = 6,
+            Width = 210, Height = 210, ShowSpace = false, ShowLabels = false, ShowLabeledPlaces = false, IsHitTestVisible = false, Pins = [], AutoSpin = 6,
         };
 
         var root = new StackPanel();
@@ -170,6 +170,8 @@ public sealed class HomeView : UserControl
     {
         var sp = new StackPanel();
         sp.Children.Add(Ui.CardHeader(Ic.Check, "Get around"));
+        if (Library.Home is { } home)
+            sp.Children.Add(Row(Ic.Home, "Directions home", home.Address.Length > 0 ? home.Address : "Your home", "", () => MainWindow.Instance?.DirectionsTo(home.AsPlace())));
         sp.Children.Add(Row(Ic.Directions, "Directions", "Drive, walk, bike or fly, with every turn", "", () => MainWindow.Instance?.GoTo("directions")));
         sp.Children.Add(Row(Ic.Food, "Explore nearby", "Restaurants, coffee, gas, EV charging and more", "", () => MainWindow.Instance?.GoTo("nearby")));
         sp.Children.Add(Row(Ic.StreetView, "Street View", "Street-level and nearby photos", "", () => MainWindow.Instance?.StreetViewAt(MainWindow.Instance.Camera.Center)));
@@ -183,6 +185,7 @@ public sealed class HomeView : UserControl
     {
         var sp = new StackPanel();
         sp.Children.Add(Ui.CardHeader(Ic.Folder, "Yours"));
+        sp.Children.Add(Row(Ic.Tag, "Labeled places", Library.Labels.Count == 0 ? "Set Home, Work and your own names" : string.Join(", ", Library.SortedLabels.Select(l => l.Label).Take(4)), $"{Library.Labels.Count}", () => MainWindow.Instance?.GoTo("saved")));
         sp.Children.Add(Row(Ic.Folder, "Projects", "Placemarks, paths and shapes; KML, KMZ, GPX", $"{Library.Projects.Count}", () => MainWindow.Instance?.GoTo("projects")));
         sp.Children.Add(Row(Ic.Tour, "Tours", "Guided tours and your own", $"{Library.Tours.Count + SamplePlaces.Tours.Count}", () => MainWindow.Instance?.GoTo("tours")));
         sp.Children.Add(Row(Ic.Timeline, "Timeline", "Where you've been, private to this PC", $"{Library.Visits.Count}", () => MainWindow.Instance?.GoTo("timeline")));

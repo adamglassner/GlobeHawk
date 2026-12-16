@@ -27,7 +27,7 @@ public static class ModuleCatalog
     public static readonly ModuleInfo Saved = new()
     {
         Key = "saved", Title = "Saved", Glyph = Ic.Bookmark, IsComingSoon = false,
-        Tagline = "Your saved places and lists: favorites, want to go and trips.",
+        Tagline = "Home, Work, your own labeled places, and your lists: favorites, want to go and trips.",
     };
 
     public static readonly ModuleInfo Holidays = new()

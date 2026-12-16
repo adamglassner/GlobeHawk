@@ -111,7 +111,11 @@ public static class PlaceUi
         /// <summary>Sample places and cities first, then online results (without repeating a name).</summary>
         private IEnumerable<SearchHit> Hits()
         {
-            var local = SamplePlaces.Search(_box.Text).Take(5).ToList();
+            var labels = (_box.Text.Trim().Length == 0 ? Library.SortedLabels : Library.FindLabels(_box.Text))
+                .Select(l => Library.LabelPlaces.FirstOrDefault(p => p.Id == "label:" + l.Id) ?? l.AsPlace())
+                .Select(p => new SearchHit(p.Name, p.Area, p.Point, p.ViewRadius, p));
+            if (_box.Text.Trim().Length == 0) return labels;
+            var local = labels.Concat(SamplePlaces.Search(_box.Text).Take(5)).ToList();
             var names = new HashSet<string>(local.Select(h => h.Name), StringComparer.OrdinalIgnoreCase);
             var online = _onlineFor == _box.Text.Trim()
                 ? _online.Where(p => names.Add(p.Name)).Select(p => new SearchHit(p.Name, p.Area, p.Point, p.ViewRadius, p))
@@ -122,7 +126,7 @@ public static class PlaceUi
         private void ShowResults()
         {
             _results.Children.Clear();
-            if (_box.Text.Trim().Length == 0) { _popup.IsOpen = false; return; }
+            if (_box.Text.Trim().Length == 0 && (Library.Labels.Count == 0 || !_box.IsKeyboardFocused)) { _popup.IsOpen = false; return; }
             var hits = Hits().Take(12).ToList();
             foreach (var hit in hits)
             {
@@ -138,7 +142,8 @@ public static class PlaceUi
                 b.Click += (_, _) => Pick(h);
                 _results.Children.Add(b);
             }
-            string footer = _searching ? "Searching OpenStreetMap…"
+            string footer = _box.Text.Trim().Length == 0 ? "Your labeled places (set Home, Work and your own names from a place card's Save button or by right-clicking the map)"
+                : _searching ? "Searching OpenStreetMap…"
                 : hits.Count == 0 ? (GeoSearch.Offline ? $"No sample places or cities match \"{_box.Text.Trim()}\"." : $"Nothing found for \"{_box.Text.Trim()}\". Check the spelling, or connect to the internet to search everywhere.")
                 : "Search by OpenStreetMap";
             _results.Children.Add(Ui.Wrap(footer, muted: true, size: 11.5).Also(t => { t.Margin = new Thickness(10, 6, 10, 4); t.MaxWidth = Math.Max(280, ActualWidth - 30); }));
@@ -239,7 +244,11 @@ public static class PlaceUi
         root.Children.Add(new TextBlock { Text = p.Name, FontSize = 20, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 2) }
             .Also(t => { t.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont"); t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text"); }));
         root.Children.Add(Ui.Wrap(p.Area, muted: true, size: 13));
-        root.Children.Add(Ui.Chip(p.KindText, p.Glyph).Also(c => c.Margin = new Thickness(0, 8, 0, 0)));
+        var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        chips.Children.Add(Ui.Chip(p.KindText, p.Glyph).Also(c => c.Margin = new Thickness(0, 0, 6, 0)));
+        if (p.Kind is not (PlaceKind.Home or PlaceKind.Work or PlaceKind.Labeled) && Library.LabelFor(p) is { } labeled)
+            chips.Children.Add(Ui.Chip(labeled.Label, labeled.Glyph));
+        root.Children.Add(chips);
 
         // Actions (Google Maps style round buttons)
         var actions = new UniformGrid { Rows = 1, Margin = new Thickness(-4, 14, -4, 4) };
@@ -318,6 +327,8 @@ public static class PlaceUi
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
+        foreach (var item in LabelItems(p)) menu.Items.Add(item);
+        menu.Items.Add(new Separator());
         var add = new MenuItem { Header = "New list…" };
         add.Click += (_, _) =>
         {
@@ -330,6 +341,40 @@ public static class PlaceUi
         };
         menu.Items.Add(add);
         menu.IsOpen = true;
+    }
+
+    /// <summary>Menu items to label a place: Home, Work, a name of your own, or take the label off.</summary>
+    public static IEnumerable<MenuItem> LabelItems(Place p)
+    {
+        var current = Library.LabelFor(p);
+        string address = p.Kind is PlaceKind.Home or PlaceKind.Work or PlaceKind.Labeled ? p.Area
+            : p.Kind == PlaceKind.Address ? p.Name + (p.Area.Length > 0 ? ", " + p.Area : "") : p.Name + (p.Area.Length > 0 ? " · " + p.Area : "");
+        MenuItem Item(string header, Action click)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => click();
+            return item;
+        }
+        void Set(LabelKind kind, string name)
+        {
+            var l = Library.SetLabel(kind, name, p.Point, address);
+            Toaster.Show($"{p.Name} is now {(kind == LabelKind.Custom ? $"labeled \"{l.Label}\"" : "your " + l.Label.ToLowerInvariant())}.");
+        }
+        if (current?.Kind != LabelKind.Home) yield return Item(Library.Home == null ? "Set as Home" : "Set as Home (instead)", () => Set(LabelKind.Home, "Home"));
+        if (current?.Kind != LabelKind.Work) yield return Item(Library.Work == null ? "Set as Work" : "Set as Work (instead)", () => Set(LabelKind.Work, "Work"));
+        yield return Item(current == null ? "Label this place… (Parents' house, Gym…)" : "Add another label…", () =>
+        {
+            if (ShareUi.Ask("Label this place", $"What do you call {p.Name}?", "", "Save") is { Length: > 0 } name) Set(LabelKind.Custom, name);
+        });
+        if (current != null)
+        {
+            if (current.Kind == LabelKind.Custom)
+                yield return Item($"Rename \"{current.Label}\"…", () =>
+                {
+                    if (ShareUi.Ask("Rename label", "New name", current.Label, "Rename") is { Length: > 0 } name) Library.Rename(current, name);
+                });
+            yield return Item($"Remove the \"{current.Label}\" label", () => { Library.Delete(current); Toaster.Show($"Removed the {current.Label} label."); });
+        }
     }
 
     private static Button RoundAction(string glyph, string label, Action click, bool primary = false) => RoundAction(glyph, label, _ => click(), primary);

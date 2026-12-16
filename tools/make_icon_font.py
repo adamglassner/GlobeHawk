@@ -146,6 +146,7 @@ ICONS = [
     ('Delete', 'delete'),
     ('Undo', 'arrow_undo'),
     ('Mountain2', 'data_area'),
+    ('Briefcase', 'briefcase'),
 ]
 CP = {name: 0xE000 + i for i, (name, _) in enumerate(ICONS)}
 

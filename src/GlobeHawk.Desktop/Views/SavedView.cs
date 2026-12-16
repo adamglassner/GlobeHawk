@@ -14,6 +14,7 @@ public sealed class SavedView : UserControl
 {
     private readonly UniformGrid _cards;
     private readonly WrapPanel _chips;
+    private readonly ContentControl _labels = new() { Focusable = false, Margin = new Thickness(0, 0, 0, 18) };
     private string _filter = "All";
 
     public SavedView()
@@ -39,6 +40,7 @@ public sealed class SavedView : UserControl
         header.Children.Add(titles);
         root.Children.Add(header);
 
+        root.Children.Add(_labels);
         _chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         root.Children.Add(_chips);
         _cards = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, -16, 0) };
@@ -62,6 +64,7 @@ public sealed class SavedView : UserControl
 
     private void Build()
     {
+        _labels.Content = LabelsCard();
         if (_filter != "All" && Library.Lists.All(l => l.Name != _filter)) _filter = "All";
         _chips.Children.Clear();
         foreach (var name in new[] { "All" }.Concat(Library.Lists.Select(l => l.Name)))
@@ -76,6 +79,114 @@ public sealed class SavedView : UserControl
         foreach (var l in Shown) _cards.Children.Add(ListCard(l).Also(c => c.Margin = new Thickness(0, 0, 16, 16)));
         if (!Library.Lists.Any())
             _cards.Children.Add(Ui.Card(Ui.Wrap("No lists yet. Press New list, or Save a place from its card.", muted: true)));
+    }
+
+    // ----- Labeled places -----
+
+    private FrameworkElement LabelsCard()
+    {
+        var sp = new StackPanel();
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var add = DirectionsPanel.SmallButton(Ic.Add, "Add a label", async () => await AddLabelAsync(LabelKind.Custom)).Also(b => { b.Margin = new Thickness(0); DockPanel.SetDock(b, Dock.Right); });
+        head.Children.Add(add);
+        head.Children.Add(Ui.CardHeader(Ic.Tag, "Labeled"));
+        sp.Children.Add(head);
+        sp.Children.Add(Ui.Wrap("Your own names for places: Home, Work, Parents' house, the gym… They show on every map with their own icon, come up first when you search (type \"home\" or \"par\"), and work as Directions starting points and destinations.", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 0, 0, 8)));
+        if (Library.Home == null) sp.Children.Add(EmptyRow(Ic.Home, "Home", "Set your home address", LabelKind.Home));
+        if (Library.Work == null) sp.Children.Add(EmptyRow(Ic.Briefcase, "Work", "Set your work address", LabelKind.Work));
+        foreach (var l in Library.SortedLabels.ToList()) sp.Children.Add(LabelRow(l));
+        return Ui.Card(sp);
+    }
+
+    private FrameworkElement EmptyRow(string glyph, string title, string action, LabelKind kind)
+    {
+        var row = new DockPanel();
+        row.Children.Add(Ui.Icon(glyph, 18, "Brush.TextMuted").Also(i => { i.Margin = new Thickness(0, 0, 14, 0); DockPanel.SetDock(i, Dock.Left); }));
+        var texts = new StackPanel();
+        texts.Children.Add(Ui.Text(title, size: 13.5, weight: FontWeights.SemiBold));
+        texts.Children.Add(Ui.Text(action, size: 12.5, brushKey: "Brush.Accent"));
+        row.Children.Add(texts);
+        var b = new Button { Style = Ui.S("BaseButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 7, 8, 7), Margin = new Thickness(-8, 0, -8, 0) };
+        b.Click += async (_, _) => await AddLabelAsync(kind);
+        return b;
+    }
+
+    private FrameworkElement LabelRow(LabeledPlace l)
+    {
+        var row = new DockPanel();
+        var more = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(8), Content = Ui.Icon(Ic.More, 16), ToolTip = "Change, rename or remove", VerticalAlignment = VerticalAlignment.Center };
+        System.Windows.Automation.AutomationProperties.SetName(more, $"More for {l.Label}");
+        more.Click += (_, _) => LabelMenu(more, l);
+        DockPanel.SetDock(more, Dock.Right);
+        row.Children.Add(more);
+        var go = new Button { Style = Ui.S("GhostButton"), Content = "Directions", Padding = new Thickness(10, 4, 10, 4), MinHeight = 28, Margin = new Thickness(6, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        go.Click += (_, _) => MainWindow.Instance?.DirectionsTo(l.AsPlace());
+        DockPanel.SetDock(go, Dock.Right);
+        row.Children.Add(go);
+        var place = l.AsPlace();
+        row.Children.Add(PlaceUi.PlaceRow(place, null, () => MainWindow.Instance?.ShowOnMap(place)).Also(b => b.Margin = new Thickness(-8, 0, 0, 0)));
+        return row;
+    }
+
+    private static void LabelMenu(FrameworkElement anchor, LabeledPlace l)
+    {
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        Add(menu, "Change the address…", async () => await ChangeAddressAsync(l));
+        Add(menu, "Move it to where I am now", async () =>
+        {
+            try
+            {
+                var fix = await MyLocation.LocateAsync();
+                var here = await GeoSearch.WhatsHereAsync(fix.Point, 18);
+                Library.SetLabel(l.Kind, l.Label, fix.Point, here == null ? "" : here.Kind == PlaceKind.Address ? $"{here.Name}, {here.Area}" : here.Area);
+                Toaster.Show($"Moved {l.Label} to where you are.");
+            }
+            catch (RoutingException ex) { Toaster.Show(ex.Message); }
+        });
+        Add(menu, "Move it to the middle of the map", () =>
+        {
+            if (MainWindow.Instance?.Camera.Center is GeoPoint c) { Library.SetLabel(l.Kind, l.Label, c, ""); Toaster.Show($"Moved {l.Label}."); }
+        });
+        if (l.Kind == LabelKind.Custom)
+            Add(menu, "Rename…", () => { if (ShareUi.Ask("Rename label", "New name", l.Label, "Rename") is { Length: > 0 } name) Library.Rename(l, name); });
+        Add(menu, "Copy the address", () => ShareUi.Copy(l.Address.Length > 0 ? l.Address : ShareUi.Coordinates(l.Point), "Address"));
+        menu.Items.Add(new Separator());
+        Add(menu, "Remove", () => { if (ShareUi.Confirm($"Remove the {l.Label} label? The place itself stays on the map.")) Library.Delete(l); });
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Asks for a name (for your own labels) and an address, finds it, and saves the label.</summary>
+    public static async Task<LabeledPlace?> AddLabelAsync(LabelKind kind, string? name = null, string? address = null)
+    {
+        if (kind == LabelKind.Custom)
+        {
+            name ??= ShareUi.Ask("Add a label", "What do you call this place? (Parents' house, Gym, School…)", "", "Next");
+            if (string.IsNullOrWhiteSpace(name)) return null;
+        }
+        else name = kind.ToString();
+        address ??= ShareUi.Ask(name, $"Where is {(kind == LabelKind.Custom ? name : "your " + name.ToLowerInvariant())}? Type an address or a place.", "", "Find");
+        if (string.IsNullOrWhiteSpace(address)) return null;
+        return await SetFromAddressAsync(kind, name, address);
+    }
+
+    /// <summary>Finds an address (nearest to the map first) and puts the label there.</summary>
+    public static async Task<LabeledPlace?> SetFromAddressAsync(LabelKind kind, string name, string text)
+    {
+        var found = await GeoSearch.SearchAsync(text, MainWindow.Instance?.Camera.Center);
+        if (found.FirstOrDefault() is not Place p)
+        {
+            Toaster.Show($"Couldn't find \"{text}\". Check the address (and your internet connection), or right-click the spot on the map and choose Label this spot.");
+            return null;
+        }
+        string address = p.Kind == PlaceKind.Address ? p.Name + (p.Area.Length > 0 ? ", " + p.Area : "") : p.Name + (p.Area.Length > 0 ? ", " + p.Area : "");
+        var l = Library.SetLabel(kind, name, p.Point, address);
+        Toaster.Show($"Saved {l.Label}: {address}.");
+        return l;
+    }
+
+    private static async Task ChangeAddressAsync(LabeledPlace l)
+    {
+        if (ShareUi.Ask(l.Label, $"New address for {l.Label}", l.Address, "Find") is { Length: > 0 } text) await SetFromAddressAsync(l.Kind, l.Label, text);
     }
 
     private void ImportList()
@@ -105,7 +216,7 @@ public sealed class SavedView : UserControl
         var sp = new StackPanel();
 
         var camera = new Camera();
-        var map = new MapCanvas(camera) { Pins = l.Places, IsHitTestVisible = false, Height = 180, ShowLabels = false };
+        var map = new MapCanvas(camera) { Pins = l.Places, IsHitTestVisible = false, Height = 180, ShowLabels = false, ShowLabeledPlaces = false };
         map.SizeChanged += (_, _) => FitInstant(map, l.Places);
         var mapFrame = new Border { CornerRadius = new CornerRadius(12), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 14), Child = map };
         mapFrame.SizeChanged += (_, _) => mapFrame.Clip = new RectangleGeometry(new Rect(0, 0, mapFrame.ActualWidth, mapFrame.ActualHeight), 12, 12);

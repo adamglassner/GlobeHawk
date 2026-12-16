@@ -59,7 +59,7 @@ public sealed class StreetViewView : UserControl
 
         var side = new StackPanel { Margin = new Thickness(0, 18, 18, 18) };
         side.Children.Add(new TextBlock { Text = "Street View", Style = Ui.S("PageTitle"), FontSize = 24 });
-        MiniMap = new MapCanvas(new Camera()) { Height = 240, Pins = [], ShowLabels = false, Margin = new Thickness(0, 10, 0, 6) };
+        MiniMap = new MapCanvas(new Camera()) { Height = 240, Pins = [], ShowLabels = false, ShowLabeledPlaces = false, Margin = new Thickness(0, 10, 0, 6) };
         if (Enum.TryParse<MapStyle>(App.Settings.MapStyle, out var style)) MiniMap.WorldStyle = style;
         MiniMap.MeasureMode = true;
         MiniMap.MapClicked += p => _ = LoadAsync(p);

@@ -33,6 +33,29 @@ public sealed class ProjectItem
     };
 }
 
+public enum LabelKind { Home, Work, Custom }
+
+/// <summary>A place you've given a name of your own: Home, Work, "Parents' house", "Gym"…</summary>
+public sealed class LabeledPlace
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public LabelKind Kind { get; set; } = LabelKind.Custom;
+    public string Label { get; set; } = "";
+    public string Address { get; set; } = "";
+    public double Lat { get; set; }
+    public double Lon { get; set; }
+
+    [JsonIgnore] public GeoPoint Point => new(Lon, Lat);
+    [JsonIgnore] public string Glyph => Kind switch { LabelKind.Home => Ic.Home, LabelKind.Work => Ic.Briefcase, _ => Ic.Heart };
+
+    public Place AsPlace() => new()
+    {
+        Id = "label:" + Id, Name = Label, Area = Address.Length > 0 ? Address : Geo.FormatCoordinates(Point), Lat = Lat, Lon = Lon,
+        Kind = Kind switch { LabelKind.Home => PlaceKind.Home, LabelKind.Work => PlaceKind.Work, _ => PlaceKind.Labeled },
+        ViewRadius = 3_000_000, Description = Address.Length > 0 ? $"{Label}: {Address}." : $"{Label}.",
+    };
+}
+
 /// <summary>A project (like Google Earth's): placemarks, paths and shapes you draw or import from KML, KMZ or GPX.</summary>
 public sealed class Project
 {
@@ -83,6 +106,7 @@ public static class Library
         public List<Tour> Tours { get; set; } = [];
         public List<Visit> Visits { get; set; } = [];
         public List<TimelineTrip> Trips { get; set; } = [];
+        public List<LabeledPlace> Labels { get; set; } = [];
     }
 
     private static Data? _data;
@@ -93,6 +117,7 @@ public static class Library
     public static List<Tour> Tours => D.Tours;
     public static List<Visit> Visits => D.Visits;
     public static List<TimelineTrip> Trips => D.Trips;
+    public static List<LabeledPlace> Labels => D.Labels;
 
     /// <summary>Raised (on the UI thread) after anything changes.</summary>
     public static event Action? Changed;
@@ -128,6 +153,66 @@ public static class Library
         return d;
     }
 
+    // ----- Labeled places (Home, Work, your own names) -----
+
+    public static LabeledPlace? Home => Labels.FirstOrDefault(l => l.Kind == LabelKind.Home);
+    public static LabeledPlace? Work => Labels.FirstOrDefault(l => l.Kind == LabelKind.Work);
+
+    /// <summary>Home and Work first, then your own labels A to Z.</summary>
+    public static IEnumerable<LabeledPlace> SortedLabels =>
+        Labels.OrderBy(l => l.Kind).ThenBy(l => l.Label, StringComparer.CurrentCultureIgnoreCase);
+
+    private static List<Place>? _labelPlaces;
+    /// <summary>Your labeled places as places (drawn on every map and found by search).</summary>
+    public static IReadOnlyList<Place> LabelPlaces => _labelPlaces ??= SortedLabels.Select(l => l.AsPlace()).ToList();
+
+    /// <summary>Sets Home or Work (replacing the old one), or adds or moves a label of your own (a label with the
+    /// same name, ignoring case, is moved rather than repeated).</summary>
+    public static LabeledPlace SetLabel(LabelKind kind, string label, GeoPoint at, string address)
+    {
+        label = kind == LabelKind.Home ? "Home" : kind == LabelKind.Work ? "Work" : label.Trim();
+        if (label.Length == 0) label = "My place";
+        var existing = kind == LabelKind.Custom
+            ? Labels.FirstOrDefault(l => l.Kind == LabelKind.Custom && l.Label.Equals(label, StringComparison.CurrentCultureIgnoreCase))
+            : Labels.FirstOrDefault(l => l.Kind == kind);
+        var l = existing ?? new LabeledPlace { Kind = kind };
+        l.Label = label;
+        l.Lat = at.Lat;
+        l.Lon = at.Lon;
+        l.Address = address;
+        if (existing == null) Labels.Add(l);
+        Save();
+        return l;
+    }
+
+    /// <summary>Renames a label of your own (Home and Work keep their names).</summary>
+    public static void Rename(LabeledPlace l, string label)
+    {
+        if (label.Trim().Length == 0 || l.Kind != LabelKind.Custom) return;
+        l.Label = label.Trim();
+        Save();
+    }
+
+    public static void Delete(LabeledPlace l) { Labels.Remove(l); Save(); }
+
+    /// <summary>The labeled place a place is (by id), or the one within <paramref name="meters"/> of a point.</summary>
+    public static LabeledPlace? LabelFor(Place p) =>
+        p.Id.StartsWith("label:") ? Labels.FirstOrDefault(l => "label:" + l.Id == p.Id) : LabelAt(p.Point, 60);
+
+    public static LabeledPlace? LabelAt(GeoPoint at, double meters = 150) =>
+        Labels.Select(l => (l, d: Geo.Distance(l.Point, at))).Where(x => x.d <= meters).OrderBy(x => x.d).Select(x => x.l).FirstOrDefault();
+
+    /// <summary>Labels whose name starts with (or contains a word starting with) the text: "ho" finds Home,
+    /// "par" finds "Parents' house".</summary>
+    public static IEnumerable<LabeledPlace> FindLabels(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0) return [];
+        return SortedLabels.Where(l => l.Label.StartsWith(text, StringComparison.CurrentCultureIgnoreCase)
+            || l.Label.Split(' ', '\'', '-').Any(w => w.StartsWith(text, StringComparison.CurrentCultureIgnoreCase))
+            || (text.Length >= 3 && l.Address.Contains(text, StringComparison.CurrentCultureIgnoreCase)));
+    }
+
     /// <summary>Starts over with the sample lists and nothing else (Settings › Reset, and the self-test).</summary>
     public static void Reset()
     {
@@ -137,6 +222,7 @@ public static class Library
 
     public static void Save()
     {
+        _labelPlaces = null;
         Changed?.Invoke();
         if (Automated) return;
         try

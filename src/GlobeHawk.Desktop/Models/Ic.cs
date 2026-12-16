@@ -136,4 +136,5 @@ public static class Ic
     public const string Delete = "\uE081"; // delete
     public const string Undo = "\uE082"; // arrow_undo
     public const string Mountain2 = "\uE083"; // data_area
+    public const string Briefcase = "\uE084"; // briefcase
 }

@@ -108,7 +108,7 @@ public sealed class TimelineView : UserControl
                 row.Children.Add(del);
                 row.Children.Add(Ui.Icon(Ic.Location, 16, "Brush.Accent").Also(i => { i.Margin = new Thickness(0, 2, 12, 0); i.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(i, Dock.Left); }));
                 var texts = new StackPanel();
-                texts.Children.Add(Ui.Text(v.Name.Length > 0 ? v.Name : "A place you visited", size: 13, weight: FontWeights.SemiBold));
+                texts.Children.Add(Ui.Text(NameOf(v), size: 13, weight: FontWeights.SemiBold));
                 string when = v.Start.ToString("h:mm tt", Us) + (v.End is DateTime e ? " – " + e.ToString(e.Date == v.Start.Date ? "h:mm tt" : "MMM d h:mm tt", Us) : "");
                 texts.Children.Add(Ui.Text(when + (v.Address.Length > 0 ? " · " + v.Address : ""), muted: true, size: 11.5).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis));
                 row.Children.Add(texts);
@@ -138,8 +138,12 @@ public sealed class TimelineView : UserControl
         Draw();
     }
 
+    /// <summary>A visit's name: your label for the place if you have one there (Home, Parents' house…).</summary>
+    public static string NameOf(Visit v) =>
+        Library.LabelAt(v.Point, 150)?.Label ?? (v.Name.Length > 0 ? v.Name : "A place you visited");
+
     public IEnumerable<ProjectItem> DayItems(DateTime day) =>
-        VisitsOn(day).Select(v => new ProjectItem { Kind = ItemKind.Placemark, Name = v.Name, Description = v.Start.ToString("h:mm tt", Us), Points = [v.Point] })
+        VisitsOn(day).Select(v => new ProjectItem { Kind = ItemKind.Placemark, Name = NameOf(v), Description = v.Start.ToString("h:mm tt", Us), Points = [v.Point] })
         .Concat(TripsOn(day).Where(t => t.Points.Count > 1).Select(t => new ProjectItem { Kind = ItemKind.Path, Name = $"{t.Mode} {t.Start:h:mm tt}", Color = "#1A73E8", Points = t.Points }));
 
     private void Draw()
@@ -150,7 +154,7 @@ public sealed class TimelineView : UserControl
             Map.Shapes.Add(new GeoShape { Points = t.Points, Color = t.Mode == "Walking" ? "#1E8E5A" : t.Mode == "Flying" ? "#7B1FA2" : "#1A73E8", Width = 4, Dashed = t.Mode is "Walking" or "Flying" });
         Map.Pins = VisitsOn(day).Select(v => new Place
         {
-            Id = "visit:" + v.Id, Name = v.Name.Length > 0 ? v.Name : "A place you visited", Area = v.Start.ToString("h:mm tt", Us) + (v.Address.Length > 0 ? " · " + v.Address : ""),
+            Id = "visit:" + v.Id, Name = NameOf(v), Area = v.Start.ToString("h:mm tt", Us) + (v.Address.Length > 0 ? " · " + v.Address : ""),
             Lat = v.Lat, Lon = v.Lon, Kind = PlaceKind.Address, ViewRadius = 2_000_000, Description = $"You were here on {v.Start.ToString("dddd, MMMM d, yyyy", Us)}.",
         }).ToList();
         Map.InvalidateVisual();

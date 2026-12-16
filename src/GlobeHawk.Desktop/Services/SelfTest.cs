@@ -1043,6 +1043,72 @@ public static class SelfTest
 
         try { Directory.Delete(tmp, true); } catch { }
 
+        await Check("Home, Work and labeled places", async () =>
+        {
+            Library.Reset();
+            var home = Library.SetLabel(LabelKind.Home, "ignored", new GeoPoint(-73.99, 40.73), "1 Main St, New York");
+            Expect(home.Label == "Home" && Library.Home == home, "home set");
+            var moved = Library.SetLabel(LabelKind.Home, "Home", new GeoPoint(-73.98, 40.74), "2 Main St");
+            Expect(moved == home && Library.Labels.Count(l => l.Kind == LabelKind.Home) == 1 && home.Address == "2 Main St", "setting Home again moves it");
+            var work = Library.SetLabel(LabelKind.Work, "Work", new GeoPoint(-74.01, 40.71), "Office");
+            var parents = Library.SetLabel(LabelKind.Custom, "Parents' house", new GeoPoint(-75.16, 39.95), "Philadelphia");
+            Expect(Library.SetLabel(LabelKind.Custom, "parents' HOUSE", new GeoPoint(-75.17, 39.96), "") == parents && Library.Labels.Count == 3, "same name moves, doesn't repeat");
+            parents.Address = "Philadelphia";
+            Library.SetLabel(LabelKind.Custom, "Gym", new GeoPoint(-73.97, 40.75), "");
+            Expect(string.Join(",", Library.SortedLabels.Select(l => l.Label)) == "Home,Work,Gym,Parents' house", string.Join(",", Library.SortedLabels.Select(l => l.Label)));
+            Expect(Library.FindLabels("hom").Single() == home && Library.FindLabels("par").Single() == parents && Library.FindLabels("phila").Single() == parents && !Library.FindLabels("x").Any(), "find labels");
+            Expect(Library.LabelAt(new GeoPoint(-73.9801, 40.7401)) == home && Library.LabelAt(new GeoPoint(0, 0)) == null, "label at a point");
+            Library.Rename(parents, "Mom and Dad's");
+            Library.Rename(home, "Castle");
+            Expect(parents.Label == "Mom and Dad's" && home.Label == "Home", "rename (Home keeps its name)");
+            Expect(Library.LabelPlaces.Count == 4 && Library.LabelPlaces[0].Kind == PlaceKind.Home && Library.LabelPlaces[1].Glyph == Ic.Briefcase, "as places");
+
+            var maps = await Open<MapsView>(window, "maps");
+            window.Camera.Set(home.Point, 2_000_000);
+            maps.Map.InvalidateVisual();
+            await Idle();
+            Expect(maps.Map.Pins == SamplePlaces.All, "labels are drawn without changing the pins");
+            maps.SearchBox.Text = "mom";
+            Expect(maps.SearchBox.ResultCount == 1, $"search finds a label ({maps.SearchBox.ResultCount})");
+            maps.SearchBox.Text = "";
+            Expect(maps.SearchBox.ResultCount == 4, "an empty search box offers every label");
+            maps.Map.Selected = Library.LabelPlaces[0];
+            await Idle();
+            maps.Map.Selected = SamplePlaces.Liberty;
+            await Idle();
+            Expect(PlaceUi.LabelItems(SamplePlaces.Liberty).Count() == 3, "label menu for an unlabeled place");
+            Expect(PlaceUi.LabelItems(Library.LabelPlaces[3]).Count() == 5, "label menu for a labeled place (with rename and remove)");
+
+            var d = maps.ShowDirections();
+            Routing.FakeWeb = _ => """{"code":"Ok","routes":[{"distance":5000,"duration":600,"geometry":{"coordinates":[[-73.98,40.74],[-74.01,40.71]]},"legs":[]}]}""";
+            try
+            {
+                await d.UseLabel(home);
+                await d.UseLabel(work);
+                await d.UseLabel(work);
+                Expect(d.Routes.Count == 1, $"home to work: {d.Message}");
+            }
+            finally { Routing.FakeWeb = null; }
+            maps.ShowHome();
+
+            GeoSearch.FakeWeb = url => url.Contains("photon") ? """{"features":[{"geometry":{"coordinates":[-71.06,42.36]},"properties":{"housenumber":"5","street":"Elm St","city":"Boston","country":"United States","osm_key":"building","osm_value":"house"}}]}""" : null;
+            try
+            {
+                var school = await SavedView.AddLabelAsync(LabelKind.Custom, "School", "5 Elm St Boston");
+                Expect(school != null && school.Address.StartsWith("5 Elm St, Boston") && Near(school.Lat, 42.36, 1e-6), $"label by address: {school?.Address}");
+            }
+            finally { GeoSearch.FakeWeb = null; }
+
+            var saved = await Open<SavedView>(window, "saved");
+            await Idle();
+            Library.Delete(work);
+            Expect(Library.Work == null && Library.Labels.Count == 4, "removed Work");
+            Expect(TimelineView.NameOf(new Visit { Name = "A place you visited", Lat = 40.7401, Lon = -73.9801 }) == "Home", "Timeline uses your labels");
+            await Open<HomeView>(window, "home");
+            Library.Reset();
+            Expect(Library.Labels.Count == 0, "start over clears labels");
+        });
+
         await Check("Saved: filters and mini maps", async () =>
         {
             var saved = await Open<SavedView>(window, "saved");

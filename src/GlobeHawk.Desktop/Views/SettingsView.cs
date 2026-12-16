@@ -57,7 +57,7 @@ public sealed class SettingsView : UserControl
 
         Section("YOUR DATA");
         var data = new StackPanel();
-        data.Children.Add(Ui.Text($"{Library.Lists.Count} lists · {Library.Projects.Count} projects · {Library.Tours.Count} tours · {Library.Visits.Count:N0} Timeline visits", size: 13));
+        data.Children.Add(Ui.Text($"{Library.Labels.Count} labeled places · {Library.Lists.Count} lists · {Library.Projects.Count} projects · {Library.Tours.Count} tours · {Library.Visits.Count:N0} Timeline visits", size: 13));
         data.Children.Add(Ui.Text(Library.FilePath, muted: true, size: 11.5).Also(t => t.Margin = new Thickness(0, 2, 0, 8)));
         var buttons = new WrapPanel();
         buttons.Children.Add(DirectionsPanel.SmallButton(Ic.Export, "Back up everything…", Backup));

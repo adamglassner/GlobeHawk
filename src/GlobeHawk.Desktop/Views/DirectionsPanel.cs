@@ -26,6 +26,7 @@ public sealed class DirectionsPanel : UserControl
     private readonly MapCanvas _map;
     private readonly StackPanel _stopsHost = new();
     private readonly StackPanel _results = new();
+    private readonly WrapPanel _quick = new() { Margin = new Thickness(0, -6, 0, 12) };
     private readonly List<Stop> _stops = [new(), new()];
     private readonly Dictionary<TravelMode, RadioButton> _modeButtons = new();
     private List<Route> _routes = [];
@@ -67,6 +68,7 @@ public sealed class DirectionsPanel : UserControl
         tools.Children.Add(SmallButton(Ic.Swap, "Reverse", () => { _stops.Reverse(); BuildStops(); _ = Compute(); }));
         tools.Children.Add(SmallButton(Ic.MyLocation, "From my location", async () => await FromMyLocation()));
         root.Children.Add(tools);
+        root.Children.Add(_quick);
         root.Children.Add(_results);
         Content = root;
         BuildStops();
@@ -96,8 +98,38 @@ public sealed class DirectionsPanel : UserControl
         return b;
     }
 
+    private void BuildQuick()
+    {
+        _quick.Children.Clear();
+        foreach (var l in Library.SortedLabels)
+        {
+            var label = l;
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(Ui.Icon(l.Glyph, 12, "Brush.Accent").Also(i => i.Margin = new Thickness(0, 0, 5, 0)));
+            row.Children.Add(new TextBlock { Text = l.Label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+            var b = new Button { Style = Ui.S("GhostButton"), Content = row, Padding = new Thickness(9, 3, 10, 3), MinHeight = 26, Margin = new Thickness(0, 0, 6, 6), ToolTip = $"Use {l.Label} as a stop" };
+            System.Windows.Automation.AutomationProperties.SetName(b, l.Label);
+            b.Click += (_, _) => UseLabel(label);
+            _quick.Children.Add(b);
+        }
+        _quick.Visibility = _quick.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Puts a labeled place in the trip: as the destination if that's empty (or the start is set),
+    /// otherwise as the starting point.</summary>
+    public Task UseLabel(LabeledPlace l)
+    {
+        int index = _stops[^1].Point == null || _stops[0].Point != null ? _stops.Count - 1 : 0;
+        if (_stops[^1].Point == null && _stops[0].Point == null) index = _stops.Count - 1;
+        _stops[index].Name = l.Label;
+        _stops[index].Point = l.Point;
+        BuildStops();
+        return Pending = Compute();
+    }
+
     private void BuildStops()
     {
+        BuildQuick();
         _stopsHost.Children.Clear();
         for (int i = 0; i < _stops.Count; i++)
         {
