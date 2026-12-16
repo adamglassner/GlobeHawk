@@ -399,12 +399,12 @@ public abstract class GeoCanvas : FrameworkElement
             item.Click += (_, _) => action();
             label.Items.Add(item);
         }
-        Sub(Library.Home == null ? "Set as Home" : "Move Home here", async () => await LabelSpotAsync(LabelKind.Home, "Home", at));
-        Sub(Library.Work == null ? "Set as Work" : "Move Work here", async () => await LabelSpotAsync(LabelKind.Work, "Work", at));
+        Sub(Library.Home == null ? "Set as Home" : "Move Home here", async () => await LabelSpotAsync(PlaceLabelKind.Home, "Home", at));
+        Sub(Library.Work == null ? "Set as Work" : "Move Work here", async () => await LabelSpotAsync(PlaceLabelKind.Work, "Work", at));
         Sub("Give it a name… (Parents' house, Gym…)", async () =>
         {
             if (ShareUi.Ask("Label this spot", "What do you call this place?", "", "Save") is { Length: > 0 } name)
-                await LabelSpotAsync(LabelKind.Custom, name, at);
+                await LabelSpotAsync(PlaceLabelKind.Custom, name, at);
         });
         menu.Items.Add(label);
         Add($"Copy {Geo.FormatCoordinates(at, 5)}", () =>
@@ -423,7 +423,7 @@ public abstract class GeoCanvas : FrameworkElement
     public event Action<System.Windows.Controls.ContextMenu, GeoPoint>? MenuBuilding;
 
     /// <summary>Labels a point (looking up its address), then selects it.</summary>
-    public async Task<LabeledPlace> LabelSpotAsync(LabelKind kind, string name, GeoPoint at)
+    public async Task<LabeledPlace> LabelSpotAsync(PlaceLabelKind kind, string name, GeoPoint at)
     {
         var here = await GeoSearch.WhatsHereAsync(at, 18);
         string address = here == null ? "" : here.Kind is PlaceKind.Address ? here.Name + (here.Area.Length > 0 ? ", " + here.Area : "") : here.Area.Length > 0 ? here.Area : here.Name;

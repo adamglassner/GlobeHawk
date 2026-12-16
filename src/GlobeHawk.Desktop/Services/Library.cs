@@ -33,25 +33,25 @@ public sealed class ProjectItem
     };
 }
 
-public enum LabelKind { Home, Work, Custom }
+public enum PlaceLabelKind { Home, Work, Custom }
 
 /// <summary>A place you've given a name of your own: Home, Work, "Parents' house", "Gym"…</summary>
 public sealed class LabeledPlace
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public LabelKind Kind { get; set; } = LabelKind.Custom;
+    public PlaceLabelKind Kind { get; set; } = PlaceLabelKind.Custom;
     public string Label { get; set; } = "";
     public string Address { get; set; } = "";
     public double Lat { get; set; }
     public double Lon { get; set; }
 
     [JsonIgnore] public GeoPoint Point => new(Lon, Lat);
-    [JsonIgnore] public string Glyph => Kind switch { LabelKind.Home => Ic.Home, LabelKind.Work => Ic.Briefcase, _ => Ic.Heart };
+    [JsonIgnore] public string Glyph => Kind switch { PlaceLabelKind.Home => Ic.Home, PlaceLabelKind.Work => Ic.Briefcase, _ => Ic.Heart };
 
     public Place AsPlace() => new()
     {
         Id = "label:" + Id, Name = Label, Area = Address.Length > 0 ? Address : Geo.FormatCoordinates(Point), Lat = Lat, Lon = Lon,
-        Kind = Kind switch { LabelKind.Home => PlaceKind.Home, LabelKind.Work => PlaceKind.Work, _ => PlaceKind.Labeled },
+        Kind = Kind switch { PlaceLabelKind.Home => PlaceKind.Home, PlaceLabelKind.Work => PlaceKind.Work, _ => PlaceKind.Labeled },
         ViewRadius = 3_000_000, Description = Address.Length > 0 ? $"{Label}: {Address}." : $"{Label}.",
     };
 }
@@ -155,8 +155,8 @@ public static class Library
 
     // ----- Labeled places (Home, Work, your own names) -----
 
-    public static LabeledPlace? Home => Labels.FirstOrDefault(l => l.Kind == LabelKind.Home);
-    public static LabeledPlace? Work => Labels.FirstOrDefault(l => l.Kind == LabelKind.Work);
+    public static LabeledPlace? Home => Labels.FirstOrDefault(l => l.Kind == PlaceLabelKind.Home);
+    public static LabeledPlace? Work => Labels.FirstOrDefault(l => l.Kind == PlaceLabelKind.Work);
 
     /// <summary>Home and Work first, then your own labels A to Z.</summary>
     public static IEnumerable<LabeledPlace> SortedLabels =>
@@ -168,12 +168,12 @@ public static class Library
 
     /// <summary>Sets Home or Work (replacing the old one), or adds or moves a label of your own (a label with the
     /// same name, ignoring case, is moved rather than repeated).</summary>
-    public static LabeledPlace SetLabel(LabelKind kind, string label, GeoPoint at, string address)
+    public static LabeledPlace SetLabel(PlaceLabelKind kind, string label, GeoPoint at, string address)
     {
-        label = kind == LabelKind.Home ? "Home" : kind == LabelKind.Work ? "Work" : label.Trim();
+        label = kind == PlaceLabelKind.Home ? "Home" : kind == PlaceLabelKind.Work ? "Work" : label.Trim();
         if (label.Length == 0) label = "My place";
-        var existing = kind == LabelKind.Custom
-            ? Labels.FirstOrDefault(l => l.Kind == LabelKind.Custom && l.Label.Equals(label, StringComparison.CurrentCultureIgnoreCase))
+        var existing = kind == PlaceLabelKind.Custom
+            ? Labels.FirstOrDefault(l => l.Kind == PlaceLabelKind.Custom && l.Label.Equals(label, StringComparison.CurrentCultureIgnoreCase))
             : Labels.FirstOrDefault(l => l.Kind == kind);
         var l = existing ?? new LabeledPlace { Kind = kind };
         l.Label = label;
@@ -188,7 +188,7 @@ public static class Library
     /// <summary>Renames a label of your own (Home and Work keep their names).</summary>
     public static void Rename(LabeledPlace l, string label)
     {
-        if (label.Trim().Length == 0 || l.Kind != LabelKind.Custom) return;
+        if (label.Trim().Length == 0 || l.Kind != PlaceLabelKind.Custom) return;
         l.Label = label.Trim();
         Save();
     }

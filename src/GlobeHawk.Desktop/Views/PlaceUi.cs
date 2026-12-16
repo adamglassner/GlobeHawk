@@ -355,20 +355,20 @@ public static class PlaceUi
             item.Click += (_, _) => click();
             return item;
         }
-        void Set(LabelKind kind, string name)
+        void Set(PlaceLabelKind kind, string name)
         {
             var l = Library.SetLabel(kind, name, p.Point, address);
-            Toaster.Show($"{p.Name} is now {(kind == LabelKind.Custom ? $"labeled \"{l.Label}\"" : "your " + l.Label.ToLowerInvariant())}.");
+            Toaster.Show($"{p.Name} is now {(kind == PlaceLabelKind.Custom ? $"labeled \"{l.Label}\"" : "your " + l.Label.ToLowerInvariant())}.");
         }
-        if (current?.Kind != LabelKind.Home) yield return Item(Library.Home == null ? "Set as Home" : "Set as Home (instead)", () => Set(LabelKind.Home, "Home"));
-        if (current?.Kind != LabelKind.Work) yield return Item(Library.Work == null ? "Set as Work" : "Set as Work (instead)", () => Set(LabelKind.Work, "Work"));
+        if (current?.Kind != PlaceLabelKind.Home) yield return Item(Library.Home == null ? "Set as Home" : "Set as Home (instead)", () => Set(PlaceLabelKind.Home, "Home"));
+        if (current?.Kind != PlaceLabelKind.Work) yield return Item(Library.Work == null ? "Set as Work" : "Set as Work (instead)", () => Set(PlaceLabelKind.Work, "Work"));
         yield return Item(current == null ? "Label this place… (Parents' house, Gym…)" : "Add another label…", () =>
         {
-            if (ShareUi.Ask("Label this place", $"What do you call {p.Name}?", "", "Save") is { Length: > 0 } name) Set(LabelKind.Custom, name);
+            if (ShareUi.Ask("Label this place", $"What do you call {p.Name}?", "", "Save") is { Length: > 0 } name) Set(PlaceLabelKind.Custom, name);
         });
         if (current != null)
         {
-            if (current.Kind == LabelKind.Custom)
+            if (current.Kind == PlaceLabelKind.Custom)
                 yield return Item($"Rename \"{current.Label}\"…", () =>
                 {
                     if (ShareUi.Ask("Rename label", "New name", current.Label, "Rename") is { Length: > 0 } name) Library.Rename(current, name);

@@ -1046,15 +1046,15 @@ public static class SelfTest
         await Check("Home, Work and labeled places", async () =>
         {
             Library.Reset();
-            var home = Library.SetLabel(LabelKind.Home, "ignored", new GeoPoint(-73.99, 40.73), "1 Main St, New York");
+            var home = Library.SetLabel(PlaceLabelKind.Home, "ignored", new GeoPoint(-73.99, 40.73), "1 Main St, New York");
             Expect(home.Label == "Home" && Library.Home == home, "home set");
-            var moved = Library.SetLabel(LabelKind.Home, "Home", new GeoPoint(-73.98, 40.74), "2 Main St");
-            Expect(moved == home && Library.Labels.Count(l => l.Kind == LabelKind.Home) == 1 && home.Address == "2 Main St", "setting Home again moves it");
-            var work = Library.SetLabel(LabelKind.Work, "Work", new GeoPoint(-74.01, 40.71), "Office");
-            var parents = Library.SetLabel(LabelKind.Custom, "Parents' house", new GeoPoint(-75.16, 39.95), "Philadelphia");
-            Expect(Library.SetLabel(LabelKind.Custom, "parents' HOUSE", new GeoPoint(-75.17, 39.96), "") == parents && Library.Labels.Count == 3, "same name moves, doesn't repeat");
+            var moved = Library.SetLabel(PlaceLabelKind.Home, "Home", new GeoPoint(-73.98, 40.74), "2 Main St");
+            Expect(moved == home && Library.Labels.Count(l => l.Kind == PlaceLabelKind.Home) == 1 && home.Address == "2 Main St", "setting Home again moves it");
+            var work = Library.SetLabel(PlaceLabelKind.Work, "Work", new GeoPoint(-74.01, 40.71), "Office");
+            var parents = Library.SetLabel(PlaceLabelKind.Custom, "Parents' house", new GeoPoint(-75.16, 39.95), "Philadelphia");
+            Expect(Library.SetLabel(PlaceLabelKind.Custom, "parents' HOUSE", new GeoPoint(-75.17, 39.96), "") == parents && Library.Labels.Count == 3, "same name moves, doesn't repeat");
             parents.Address = "Philadelphia";
-            Library.SetLabel(LabelKind.Custom, "Gym", new GeoPoint(-73.97, 40.75), "");
+            Library.SetLabel(PlaceLabelKind.Custom, "Gym", new GeoPoint(-73.97, 40.75), "");
             Expect(string.Join(",", Library.SortedLabels.Select(l => l.Label)) == "Home,Work,Gym,Parents' house", string.Join(",", Library.SortedLabels.Select(l => l.Label)));
             Expect(Library.FindLabels("hom").Single() == home && Library.FindLabels("par").Single() == parents && Library.FindLabels("phila").Single() == parents && !Library.FindLabels("x").Any(), "find labels");
             Expect(Library.LabelAt(new GeoPoint(-73.9801, 40.7401)) == home && Library.LabelAt(new GeoPoint(0, 0)) == null, "label at a point");
@@ -1094,7 +1094,7 @@ public static class SelfTest
             GeoSearch.FakeWeb = url => url.Contains("photon") ? """{"features":[{"geometry":{"coordinates":[-71.06,42.36]},"properties":{"housenumber":"5","street":"Elm St","city":"Boston","country":"United States","osm_key":"building","osm_value":"house"}}]}""" : null;
             try
             {
-                var school = await SavedView.AddLabelAsync(LabelKind.Custom, "School", "5 Elm St Boston");
+                var school = await SavedView.AddLabelAsync(PlaceLabelKind.Custom, "School", "5 Elm St Boston");
                 Expect(school != null && school.Address.StartsWith("5 Elm St, Boston") && Near(school.Lat, 42.36, 1e-6), $"label by address: {school?.Address}");
             }
             finally { GeoSearch.FakeWeb = null; }

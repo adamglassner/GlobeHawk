@@ -87,18 +87,18 @@ public sealed class SavedView : UserControl
     {
         var sp = new StackPanel();
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        var add = DirectionsPanel.SmallButton(Ic.Add, "Add a label", async () => await AddLabelAsync(LabelKind.Custom)).Also(b => { b.Margin = new Thickness(0); DockPanel.SetDock(b, Dock.Right); });
+        var add = DirectionsPanel.SmallButton(Ic.Add, "Add a label", async () => await AddLabelAsync(PlaceLabelKind.Custom)).Also(b => { b.Margin = new Thickness(0); DockPanel.SetDock(b, Dock.Right); });
         head.Children.Add(add);
         head.Children.Add(Ui.CardHeader(Ic.Tag, "Labeled"));
         sp.Children.Add(head);
         sp.Children.Add(Ui.Wrap("Your own names for places: Home, Work, Parents' house, the gym… They show on every map with their own icon, come up first when you search (type \"home\" or \"par\"), and work as Directions starting points and destinations.", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(0, 0, 0, 8)));
-        if (Library.Home == null) sp.Children.Add(EmptyRow(Ic.Home, "Home", "Set your home address", LabelKind.Home));
-        if (Library.Work == null) sp.Children.Add(EmptyRow(Ic.Briefcase, "Work", "Set your work address", LabelKind.Work));
+        if (Library.Home == null) sp.Children.Add(EmptyRow(Ic.Home, "Home", "Set your home address", PlaceLabelKind.Home));
+        if (Library.Work == null) sp.Children.Add(EmptyRow(Ic.Briefcase, "Work", "Set your work address", PlaceLabelKind.Work));
         foreach (var l in Library.SortedLabels.ToList()) sp.Children.Add(LabelRow(l));
         return Ui.Card(sp);
     }
 
-    private FrameworkElement EmptyRow(string glyph, string title, string action, LabelKind kind)
+    private FrameworkElement EmptyRow(string glyph, string title, string action, PlaceLabelKind kind)
     {
         var row = new DockPanel();
         row.Children.Add(Ui.Icon(glyph, 18, "Brush.TextMuted").Also(i => { i.Margin = new Thickness(0, 0, 14, 0); DockPanel.SetDock(i, Dock.Left); }));
@@ -147,7 +147,7 @@ public sealed class SavedView : UserControl
         {
             if (MainWindow.Instance?.Camera.Center is GeoPoint c) { Library.SetLabel(l.Kind, l.Label, c, ""); Toaster.Show($"Moved {l.Label}."); }
         });
-        if (l.Kind == LabelKind.Custom)
+        if (l.Kind == PlaceLabelKind.Custom)
             Add(menu, "Rename…", () => { if (ShareUi.Ask("Rename label", "New name", l.Label, "Rename") is { Length: > 0 } name) Library.Rename(l, name); });
         Add(menu, "Copy the address", () => ShareUi.Copy(l.Address.Length > 0 ? l.Address : ShareUi.Coordinates(l.Point), "Address"));
         menu.Items.Add(new Separator());
@@ -156,21 +156,21 @@ public sealed class SavedView : UserControl
     }
 
     /// <summary>Asks for a name (for your own labels) and an address, finds it, and saves the label.</summary>
-    public static async Task<LabeledPlace?> AddLabelAsync(LabelKind kind, string? name = null, string? address = null)
+    public static async Task<LabeledPlace?> AddLabelAsync(PlaceLabelKind kind, string? name = null, string? address = null)
     {
-        if (kind == LabelKind.Custom)
+        if (kind == PlaceLabelKind.Custom)
         {
             name ??= ShareUi.Ask("Add a label", "What do you call this place? (Parents' house, Gym, School…)", "", "Next");
             if (string.IsNullOrWhiteSpace(name)) return null;
         }
         else name = kind.ToString();
-        address ??= ShareUi.Ask(name, $"Where is {(kind == LabelKind.Custom ? name : "your " + name.ToLowerInvariant())}? Type an address or a place.", "", "Find");
+        address ??= ShareUi.Ask(name, $"Where is {(kind == PlaceLabelKind.Custom ? name : "your " + name.ToLowerInvariant())}? Type an address or a place.", "", "Find");
         if (string.IsNullOrWhiteSpace(address)) return null;
         return await SetFromAddressAsync(kind, name, address);
     }
 
     /// <summary>Finds an address (nearest to the map first) and puts the label there.</summary>
-    public static async Task<LabeledPlace?> SetFromAddressAsync(LabelKind kind, string name, string text)
+    public static async Task<LabeledPlace?> SetFromAddressAsync(PlaceLabelKind kind, string name, string text)
     {
         var found = await GeoSearch.SearchAsync(text, MainWindow.Instance?.Camera.Center);
         if (found.FirstOrDefault() is not Place p)
