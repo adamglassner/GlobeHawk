@@ -56,6 +56,22 @@ public sealed class LabeledPlace
     };
 }
 
+/// <summary>An area saved for use offline (Offline maps): a city, state, country or the view on screen.</summary>
+public sealed class OfflineArea
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public double West { get; set; }
+    public double South { get; set; }
+    public double East { get; set; }
+    public double North { get; set; }
+    public int MaxZoom { get; set; }
+    public int Images { get; set; }
+    public DateTime Saved { get; set; } = DateTime.Now;
+
+    public double[] Bounds() => [West, South, East, North];
+}
+
 /// <summary>A project (like Google Earth's): placemarks, paths and shapes you draw or import from KML, KMZ or GPX.</summary>
 public sealed class Project
 {
@@ -107,6 +123,7 @@ public static class Library
         public List<Visit> Visits { get; set; } = [];
         public List<TimelineTrip> Trips { get; set; } = [];
         public List<LabeledPlace> Labels { get; set; } = [];
+        public List<OfflineArea> OfflineAreas { get; set; } = [];
     }
 
     private static Data? _data;
@@ -118,6 +135,7 @@ public static class Library
     public static List<Visit> Visits => D.Visits;
     public static List<TimelineTrip> Trips => D.Trips;
     public static List<LabeledPlace> Labels => D.Labels;
+    public static List<OfflineArea> OfflineAreas => D.OfflineAreas;
 
     /// <summary>Raised (on the UI thread) after anything changes.</summary>
     public static event Action? Changed;

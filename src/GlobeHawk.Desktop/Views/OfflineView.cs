@@ -17,6 +17,9 @@ public sealed class OfflineView : UserControl
     private ProgressBar? _bar;
     private TextBlock? _status;
 
+    /// <summary>The most images one download may fetch (about 300 MB at most).</summary>
+    public const int MaxImages = 15_000;
+
     public static readonly TileSource[] Downloadable = [TileSources.BlueMarble, TileSources.NightLights, TileSources.Borders, TileSources.Labels];
 
     public OfflineView()
@@ -54,6 +57,49 @@ public sealed class OfflineView : UserControl
         offTexts.Children.Add(Ui.Wrap("Never download maps; show only what's saved on this PC (handy on a plane or a metered connection). Where nothing is saved, GlobeHawk's built-in world shows instead. Search, directions and nearby need the internet.", muted: true, size: 12.5));
         off.Children.Add(offTexts);
         _root.Children.Add(Ui.Card(off).Also(c => c.Margin = new Thickness(0, 0, 0, 18)));
+
+        // Download a named area
+        _root.Children.Add(new TextBlock { Text = "DOWNLOAD A CITY, STATE OR COUNTRY", Style = Ui.S("SectionLabel"), Margin = new Thickness(0, 0, 0, 8) });
+        var named = new StackPanel();
+        named.Children.Add(Ui.Wrap("Search for a town, city, county, state, province or country, then download its satellite imagery, night lights, borders and place names. Smaller areas get more detail.", size: 13).Also(t => t.Margin = new Thickness(0, 0, 0, 10)));
+        named.Children.Add(new PlaceUi.SearchField("Search a place to download (Grand Rapids, Iowa, Japan…)", hit => _ = PickAsync(hit), () => MainWindow.Instance?.Camera.Center));
+        var examples = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        foreach (var name in new[] { "Grand Rapids, Michigan", "Michigan", "Florida", "United States", "Canada", "Japan" })
+        {
+            var n = name;
+            examples.Children.Add(DirectionsPanel.SmallButton(Ic.Location, n.Split(',')[0], async () => await PickByNameAsync(n)));
+        }
+        named.Children.Add(examples);
+        (_planHost.Parent as Panel)?.Children.Remove(_planHost);
+        named.Children.Add(_planHost);
+        _root.Children.Add(Ui.Card(named).Also(c => c.Margin = new Thickness(0, 0, 0, 18)));
+
+        if (Library.OfflineAreas.Count > 0)
+        {
+            _root.Children.Add(new TextBlock { Text = "YOUR DOWNLOADED AREAS", Style = Ui.S("SectionLabel"), Margin = new Thickness(0, 0, 0, 8) });
+            var areas = new StackPanel();
+            foreach (var a in Library.OfflineAreas.OrderByDescending(a => a.Saved).ToList())
+            {
+                var area = a;
+                var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+                var buttons2 = new StackPanel { Orientation = Orientation.Horizontal };
+                buttons2.Children.Add(DirectionsPanel.SmallButton(Ic.Map, "Show", () =>
+                {
+                    MainWindow.Instance?.ShowPointOnMap(new GeoPoint((area.West + area.East) / 2, (area.South + area.North) / 2));
+                }).Also(b => b.Margin = new Thickness(6, 0, 0, 0)));
+                buttons2.Children.Add(DirectionsPanel.SmallButton(Ic.Download, "Update", async () => await DownloadAreaAsync(area.Name, [area.West, area.South, area.East, area.North])).Also(b => b.Margin = new Thickness(6, 0, 0, 0)));
+                buttons2.Children.Add(DirectionsPanel.SmallButton(Ic.Dismiss, "Remove", () => { Library.OfflineAreas.Remove(area); Library.Save(); Build(); }).Also(b => b.Margin = new Thickness(6, 0, 0, 0)));
+                DockPanel.SetDock(buttons2, Dock.Right);
+                row.Children.Add(buttons2);
+                var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                texts.Children.Add(Ui.Text(a.Name, size: 13.5, weight: FontWeights.SemiBold));
+                texts.Children.Add(Ui.Text($"{a.Images:N0} images · down to {DetailName(a.MaxZoom)} · saved {a.Saved:MMM d, yyyy}", muted: true, size: 12));
+                row.Children.Add(texts);
+                areas.Children.Add(row);
+            }
+            areas.Children.Add(Ui.Wrap("Remove takes an area off this list; the maps stay saved until you delete saved maps below (areas can share them).", muted: true, size: 11.5).Also(t => t.Margin = new Thickness(0, 6, 0, 0)));
+            _root.Children.Add(Ui.Card(areas).Also(c => c.Margin = new Thickness(0, 0, 0, 18)));
+        }
 
         // Save an area
         _root.Children.Add(new TextBlock { Text = "SAVE AN AREA AHEAD OF TIME", Style = Ui.S("SectionLabel"), Margin = new Thickness(0, 0, 0, 8) });
@@ -94,6 +140,86 @@ public sealed class OfflineView : UserControl
         _root.Children.Add(Ui.Card(saved));
     }
 
+    private readonly ContentControl _planHost = new() { Focusable = false, Margin = new Thickness(0, 12, 0, 0) };
+
+    /// <summary>The area on offer after a search (name and west, south, east, north).</summary>
+    public (string Name, double[] Bounds)? Picked { get; private set; }
+    public List<(TileSource Source, int Z, int X, int Y)> PickedPlan { get; private set; } = [];
+
+    /// <summary>"street level", "neighborhood", "city"… for a zoom level.</summary>
+    public static string DetailName(int z) => z switch { >= 13 => "neighborhood detail", >= 11 => "town detail", >= 9 => "city detail", >= 7 => "region detail", >= 5 => "state detail", _ => "country detail" };
+
+    /// <summary>The area a search result covers: its own limits, or a box around it sized for what it is.</summary>
+    public static double[] BoundsFor(Place p)
+    {
+        if (p.Bounds is { Length: 4 } b && (b[2] - b[0] > 0.002 || b[3] - b[1] > 0.002)) return b;
+        double km = p.Kind switch { PlaceKind.City => 15, PlaceKind.Park or PlaceKind.Nature => 25, _ => 5 };
+        double dLat = km / 111.32, dLon = dLat / Math.Max(0.1, Math.Cos(Geo.Rad(p.Lat)));
+        return [p.Lon - dLon, p.Lat - dLat, p.Lon + dLon, p.Lat + dLat];
+    }
+
+    /// <summary>The most detailed plan for an area that stays under <see cref="MaxImages"/>.</summary>
+    public static (List<(TileSource Source, int Z, int X, int Y)> Plan, int Zoom) AutoPlan(double[] b)
+    {
+        double west = b[0], east = b[2];
+        if (east < west && west - east < 60) (west, east) = (-180, 179.999); // odd boxes: take the whole width
+        for (int z = 13; z >= 2; z--)
+        {
+            var plan = PlanArea(west, Math.Max(-85, b[1]), east, Math.Min(85, b[3]), z);
+            if (plan.Count <= MaxImages) return (plan, z);
+        }
+        return (PlanArea(-180, -85, 179.999, 85, 2), 2);
+    }
+
+    private async Task PickByNameAsync(string name)
+    {
+        _planHost.Content = Ui.Text($"Looking up {name}…", muted: true, size: 12.5);
+        var found = await GeoSearch.SearchAsync(name, null);
+        if (found.FirstOrDefault() is Place p) await PickAsync(new SearchHit(p.Name, p.Area, p.Point, p.ViewRadius, p));
+        else _planHost.Content = Ui.Wrap($"Couldn't look up {name}. Check your internet connection.", muted: true, size: 12.5);
+    }
+
+    /// <summary>Shows what downloading a search result would save, with a Download button.</summary>
+    public Task PickAsync(SearchHit hit)
+    {
+        var place = hit.Place ?? new Place { Id = "pick", Name = hit.Name, Area = hit.Detail, Lat = hit.Point.Lat, Lon = hit.Point.Lon, Kind = PlaceKind.City };
+        var bounds = BoundsFor(place);
+        string name = place.Area.Length > 0 && place.Kind is not PlaceKind.Address ? $"{place.Name}, {place.Area.Split(',')[0]}" : place.Name;
+        if (place.Area.Length == 0 || place.Area == place.Name) name = place.Name;
+        Picked = (name, bounds);
+        var (plan, zoom) = AutoPlan(bounds);
+        PickedPlan = plan;
+        var sp = new StackPanel();
+        sp.Children.Add(Ui.Text(name, size: 15, weight: FontWeights.SemiBold));
+        sp.Children.Add(Ui.Wrap($"{plan.Count:N0} images, about {Size((long)plan.Count * 22_000)} · satellite down to {DetailName(Math.Min(8, zoom))}, borders and place names down to {DetailName(zoom)}", muted: true, size: 12.5));
+        var go = new Button { Style = Ui.S("PrimaryButton"), Content = "Download", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+        go.Click += async (_, _) => await DownloadAreaAsync(name, bounds);
+        sp.Children.Add(go);
+        sp.Children.Add(Ui.Wrap("Street maps can't be downloaded in bulk under OpenStreetMap's rules. To have street detail offline, browse the area once while online (zooming in where you'll need it); everything you look at is kept.", muted: true, size: 11.5).Also(t => t.Margin = new Thickness(0, 10, 0, 0)));
+        _planHost.Content = sp;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Downloads an area and adds (or refreshes) it in Your downloaded areas.</summary>
+    public async Task<int> DownloadAreaAsync(string name, double[] bounds)
+    {
+        var (plan, zoom) = AutoPlan(bounds);
+        int saved = await RunAsync(plan, name);
+        if (_cts?.IsCancellationRequested == true) return saved;
+        var existing = Library.OfflineAreas.FirstOrDefault(a => a.Name == name);
+        var area = existing ?? new OfflineArea { Name = name };
+        (area.West, area.South, area.East, area.North) = (bounds[0], bounds[1], bounds[2], bounds[3]);
+        area.MaxZoom = zoom;
+        area.Images = plan.Count;
+        area.Saved = DateTime.Now;
+        if (existing == null) Library.OfflineAreas.Add(area);
+        Library.Save();
+        string status = StatusText;
+        Build();
+        if (_status != null) _status.Text = status;
+        return saved;
+    }
+
     private static string Size(long bytes) => bytes < 1024 * 1024 ? $"{bytes / 1024.0:N0} KB" : bytes < 1024L * 1024 * 1024 ? $"{bytes / 1048576.0:N1} MB" : $"{bytes / 1073741824.0:N2} GB";
 
     public void SetWorkOffline(bool on)
@@ -131,7 +257,7 @@ public sealed class OfflineView : UserControl
     public async Task<int> RunAsync(List<(TileSource Source, int Z, int X, int Y)> plan, string what)
     {
         if (App.Settings.WorkOffline) { _status!.Text = "Turn off Work offline to save maps."; return 0; }
-        if (plan.Count > 6000) { _status!.Text = $"That's {plan.Count:N0} images, too many at once. Zoom in to a smaller area first."; return 0; }
+        if (plan.Count > MaxImages) { _status!.Text = $"That's {plan.Count:N0} images, too many at once. Zoom in to a smaller area first."; return 0; }
         _cts?.Cancel();
         var cts = _cts = new CancellationTokenSource();
         _bar!.Visibility = Visibility.Visible;

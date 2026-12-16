@@ -125,10 +125,12 @@ public static class GeoSearch
             var area = new[] { streetLine == name ? null : streetLine, city == name ? null : city, state == name ? null : state, country == name ? null : country }
                 .Where(x => !string.IsNullOrEmpty(x)).Distinct().ToList();
             double? spanLon = null, spanLat = null;
+            double[]? bounds = null;
             if (pr.TryGetProperty("extent", out var ex) && ex.ValueKind == JsonValueKind.Array && ex.GetArrayLength() == 4)
             {
                 spanLon = Math.Abs(ex[2].GetDouble() - ex[0].GetDouble());
                 spanLat = Math.Abs(ex[1].GetDouble() - ex[3].GetDouble());
+                bounds = [ex[0].GetDouble(), Math.Min(ex[1].GetDouble(), ex[3].GetDouble()), ex[2].GetDouble(), Math.Max(ex[1].GetDouble(), ex[3].GetDouble())];
             }
             var kind = KindFor(key, value);
             string what = Pretty(value);
@@ -146,6 +148,7 @@ public static class GeoSearch
                 ViewRadius = RadiusFor(kind, type ?? value, spanLon, spanLat, lat),
                 Facts = facts.ToArray(),
                 OsmUrl = OsmLink(osmType, osmId),
+                Bounds = bounds,
             });
         }
         return list;

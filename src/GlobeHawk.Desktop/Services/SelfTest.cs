@@ -1150,6 +1150,34 @@ public static class SelfTest
             finally { Routing.FakeWeb = null; App.Settings.TravelMode = "Drive"; Library.Reset(); }
         });
 
+        await Check("Offline: download a city, state or country", async () =>
+        {
+            var city = OfflineView.AutoPlan([-85.75, 42.88, -85.56, 43.03]);
+            Expect(city.Zoom == 13 && city.Plan.Count <= OfflineView.MaxImages && city.Plan.Any(p => p.Source == TileSources.Labels && p.Z == 13) && city.Plan.All(p => p.Z <= p.Source.MaxZoom), $"city: zoom {city.Zoom}, {city.Plan.Count}");
+            var usa = OfflineView.AutoPlan([-125, 24, -66, 49.5]);
+            Expect(usa.Zoom < 13 && usa.Zoom >= 7 && usa.Plan.Count <= OfflineView.MaxImages, $"USA: zoom {usa.Zoom}, {usa.Plan.Count}");
+            var wide = OfflineView.AutoPlan([-179.2, 18.9, 179.8, 71.4]);
+            Expect(wide.Plan.Count <= OfflineView.MaxImages && wide.Zoom >= 4, $"Alaska-to-Hawaii box: zoom {wide.Zoom}, {wide.Plan.Count}");
+            var found = GeoSearch.ParsePhoton("""{"features":[{"geometry":{"coordinates":[-85.07,42.98]},"properties":{"name":"Ionia","osm_key":"place","osm_value":"city","state":"Michigan","country":"United States","extent":[-85.1,43.0,-85.03,42.95]}}]}""");
+            Expect(found.Single().Bounds is [-85.1, 42.95, -85.03, 43.0], $"bounds from search: {string.Join(",", found.Single().Bounds ?? [])}");
+            var noBounds = OfflineView.BoundsFor(SamplePlaces.Liberty);
+            Expect(noBounds[0] < SamplePlaces.Liberty.Lon && noBounds[2] > SamplePlaces.Liberty.Lon, "a box around places without limits");
+
+            Library.Reset();
+            var ov = await Open<OfflineView>(window, "offline");
+            await ov.PickAsync(new SearchHit("Ionia", "Michigan, United States", found[0].Point, found[0].ViewRadius, found[0]));
+            Expect(ov.Picked?.Name == "Ionia, Michigan" && ov.PickedPlan.Count > 0, $"picked {ov.Picked?.Name}");
+            TileService.FakeDownloader = _ => [1, 2, 3];
+            try
+            {
+                int saved = await ov.DownloadAreaAsync(ov.Picked!.Value.Name, ov.Picked.Value.Bounds);
+                Expect(saved == ov.PickedPlan.Count && Library.OfflineAreas.Single().Name == "Ionia, Michigan" && Library.OfflineAreas[0].MaxZoom == 13, $"saved {saved}");
+                await ov.DownloadAreaAsync("Ionia, Michigan", Library.OfflineAreas[0].Bounds());
+                Expect(Library.OfflineAreas.Count == 1, "updating doesn't add it twice");
+            }
+            finally { TileService.FakeDownloader = null; Library.Reset(); }
+        });
+
         await Check("Saved: filters and mini maps", async () =>
         {
             var saved = await Open<SavedView>(window, "saved");

@@ -19,6 +19,8 @@ public sealed class Place
     public string[] Facts { get; init; } = [];
     /// <summary>The place on openstreetmap.org, for places found by search or "What's here?".</summary>
     public string? OsmUrl { get; init; }
+    /// <summary>The area a place covers (west, south, east, north), when known: a city's or country's limits.</summary>
+    public double[]? Bounds { get; init; }
 
     public GeoPoint Point => new(Lon, Lat);
 

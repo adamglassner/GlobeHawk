@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 (2026-12-16)
+
+- **Download offline maps by name:** Offline maps › Download a city, state or country. Search any town, city, county, state, province or country (or use the quick picks), see how many images and roughly how much space, and download its NASA satellite imagery, night lights, borders and place names. Detail adapts to the size: down to neighborhood level for borders and names in a town, coarser for a whole country (up to 15,000 images per download). Satellite imagery is at most city-level detail (NASA's limit).
+- **Your downloaded areas:** a list with Show on the map, Update and Remove.
+- Street maps still can't be bulk-downloaded under OpenStreetMap's rules; browsing an area while online keeps its streets.
+
 ## 0.6.1 (2026-12-16)
 
 - **Save directions as a trip:** Directions › Save as a trip keeps the stops and how you're traveling (with the time and distance as its note) in Saved; Get directions for this trip brings the same route back.
