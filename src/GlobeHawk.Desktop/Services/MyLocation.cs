@@ -40,6 +40,7 @@ public static class MyLocation
         catch { why = "Windows couldn't find your location."; }
 
         // Fallback: a rough location from the internet address.
+        if (!App.Settings.LocationFallback) throw new RoutingException(why + " (Rough location from your internet address is turned off in Settings.)");
         try
         {
             string json = await TileService.Client.GetStringAsync("https://ipwho.is/?fields=success,latitude,longitude,city,region", ct);
@@ -115,5 +116,5 @@ public static class Elevation
         return result;
     }
 
-    public static string FormatHeight(double meters) => $"{meters * 3.28084:N0} ft ({meters:N0} m)";
+    public static string FormatHeight(double meters) => Geo.Metric ? $"{meters:N0} m" : $"{meters * 3.28084:N0} ft ({meters:N0} m)";
 }

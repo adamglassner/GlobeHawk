@@ -105,8 +105,15 @@ public static class Geo
         return lat + ", " + lon;
     }
 
+    /// <summary>Show distances, areas and heights in kilometers and meters (Settings › Units) instead of miles and feet.</summary>
+    public static bool Metric { get; set; }
+
+    /// <summary>A height or climb: "1,234 ft" or "376 m".</summary>
+    public static string FormatHeight(double meters) => Metric ? $"{meters:N0} m" : $"{meters * 3.28084:N0} ft";
+
     public static string FormatDistance(double meters)
     {
+        if (Metric) return meters < 1000 ? $"{meters:N0} m" : meters < 10_000 ? $"{meters / 1000:N1} km" : $"{meters / 1000:N0} km";
         double miles = meters / MetersPerMile;
         if (miles < 0.1) return $"{meters * 3.28084:N0} ft";
         return miles < 10 ? $"{miles:N1} mi" : $"{miles:N0} mi";
@@ -139,6 +146,7 @@ public static class Geo
     /// <summary>"12.4 acres", "3.1 sq mi" or "1,200 sq ft" (with km² / hectares for the metric-minded).</summary>
     public static string FormatArea(double sqMeters)
     {
+        if (Metric) return sqMeters >= 1e6 ? $"{sqMeters / 1e6:N1} km²" : sqMeters >= 1e4 ? $"{sqMeters / 1e4:N1} ha" : $"{sqMeters:N0} m²";
         double sqMi = sqMeters / (MetersPerMile * MetersPerMile);
         if (sqMi >= 0.5) return $"{sqMi:N1} sq mi ({sqMeters / 1e6:N1} km²)";
         double acres = sqMeters / 4046.8564224;
@@ -160,6 +168,7 @@ public static class Geo
     /// <summary>Eye altitude for the Earth page's status bar.</summary>
     public static string FormatAltitude(double meters)
     {
+        if (Metric) return meters >= 10_000 ? $"{meters / 1000:N0} km" : $"{meters:N0} m";
         double miles = meters / MetersPerMile;
         return miles >= 10 ? $"{miles:N0} mi" : $"{meters * 3.28084:N0} ft";
     }

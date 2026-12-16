@@ -76,7 +76,7 @@ public static class TileService
 
     /// <summary>No tiles can be had (automated runs, or nothing has downloaded and something failed), so maps also
     /// draw GlobeHawk's built-in world underneath.</summary>
-    public static bool LooksOffline => Offline || (_downloads == 0 && _failures > 0);
+    public static bool LooksOffline => Offline || App.Settings.WorkOffline || (_downloads == 0 && _failures > 0);
 
     private sealed record Key(string Source, int Z, int X, int Y);
 
@@ -179,7 +179,7 @@ public static class TileService
                 }
                 catch { bytes = null; }
             }
-            if (!stale || Offline) return;
+            if (!stale || Offline || App.Settings.WorkOffline) { if (bytes == null && App.Settings.WorkOffline) Fail(key); return; }
 
             // 2. Download, at most MaxConnections at a time per source, skipping tiles nobody looked at for a while.
             var gate = Gates.GetOrAdd(source.Id, _ => new SemaphoreSlim(source.MaxConnections));
@@ -278,6 +278,88 @@ public static class TileService
     {
         try { if (Directory.Exists(CacheRoot)) Directory.Delete(CacheRoot, true); } catch { /* files in use: leave them */ }
         ClearMemory();
+    }
+
+    /// <summary>Disk space used by each source's saved tiles (folder name → bytes).</summary>
+    public static Dictionary<string, long> CacheBySource()
+    {
+        var result = new Dictionary<string, long>();
+        try
+        {
+            if (!Directory.Exists(CacheRoot)) return result;
+            foreach (var dir in new DirectoryInfo(CacheRoot).EnumerateDirectories())
+            {
+                string id = dir.Name;
+                var src = TileSources.All.FirstOrDefault(s => id == s.Id || id.StartsWith(s.Id + "-"));
+                string name = src?.Name ?? id;
+                result[name] = result.GetValueOrDefault(name) + dir.EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+            }
+        }
+        catch { }
+        return result;
+    }
+
+    /// <summary>The tiles covering an area from zoom <paramref name="minZoom"/> to <paramref name="maxZoom"/>.</summary>
+    public static List<(int Z, int X, int Y)> TilesFor(double west, double south, double east, double north, int minZoom, int maxZoom)
+    {
+        var list = new List<(int, int, int)>();
+        static double TileY(double lat, int n)
+        {
+            double r = Geo.Rad(Math.Clamp(lat, -Geo.MaxMercatorLat, Geo.MaxMercatorLat));
+            return (1 - Math.Log(Math.Tan(r) + 1 / Math.Cos(r)) / Math.PI) / 2 * n;
+        }
+        for (int z = minZoom; z <= maxZoom; z++)
+        {
+            int n = 1 << z;
+            int x0 = (int)Math.Floor((west + 180) / 360 * n), x1 = (int)Math.Floor((east + 180) / 360 * n);
+            if (x1 < x0) x1 += n; // across the date line
+            int y0 = Math.Clamp((int)Math.Floor(TileY(north, n)), 0, n - 1), y1 = Math.Clamp((int)Math.Floor(TileY(south, n)), 0, n - 1);
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= Math.Min(x1, x0 + n - 1); x++)
+                    list.Add((z, ((x % n) + n) % n, y));
+        }
+        return list;
+    }
+
+    /// <summary>Downloads tiles to the disk cache for use offline (only for sources whose terms allow it), a few
+    /// at a time, reporting how many are done. Tiles already saved and fresh are skipped.</summary>
+    public static async Task<int> SaveAreaAsync(TileSource source, IReadOnlyList<(int Z, int X, int Y)> tiles, IProgress<int>? progress, CancellationToken ct)
+    {
+        int done = 0, saved = 0;
+        string? apiKey = App.Settings.Key(source.KeyName);
+        using var gate = new SemaphoreSlim(Math.Min(4, source.MaxConnections));
+        var tasks = tiles.Select(async t =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var key = new Key(source.CacheId, t.Z, t.X, t.Y);
+                string path = PathFor(key, source);
+                if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < source.Freshness) return;
+                string url = source.UrlFor(t.Z, t.X, t.Y, apiKey);
+                byte[]? bytes;
+                if (FakeDownloader != null) bytes = FakeDownloader(url);
+                else
+                {
+                    using var response = await Http.GetAsync(url, ct);
+                    bytes = response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync(ct) : null;
+                }
+                if (bytes == null || bytes.Length == 0) return;
+                Interlocked.Increment(ref saved);
+                if (FakeDownloader != null) return;
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllBytesAsync(path, bytes, ct);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { }
+            finally
+            {
+                gate.Release();
+                progress?.Report(Interlocked.Increment(ref done));
+            }
+        }).ToList();
+        await Task.WhenAll(tasks);
+        return saved;
     }
 
     /// <summary>Web map zoom level for a world drawn <paramref name="worldWidth"/> pixels wide, limited to the source.</summary>

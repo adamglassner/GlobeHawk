@@ -158,7 +158,7 @@ public sealed class HomeView : UserControl
         var sp = new StackPanel();
         sp.Children.Add(Ui.CardHeader(Ic.Bookmark, "Saved", null, new Button { Style = Ui.S("LinkButton"), Content = "All" }
             .Also(b => b.Click += (_, _) => MainWindow.Instance?.GoTo("saved"))));
-        foreach (var l in SamplePlaces.Lists)
+        foreach (var l in Library.Lists)
         {
             var target = l;
             sp.Children.Add(Row(l.Glyph, l.Name, l.Note, $"{l.Places.Count}", () => MainWindow.Instance?.ShowListOnMap(target), l.Color));
@@ -169,12 +169,12 @@ public sealed class HomeView : UserControl
     private static FrameworkElement WorksCard()
     {
         var sp = new StackPanel();
-        sp.Children.Add(Ui.CardHeader(Ic.Check, "In this preview", "SHELL"));
-        sp.Children.Add(Row(Ic.Globe, "Earth", "Spin and zoom the globe, fly to places, play tours", "", () => MainWindow.Instance?.GoTo("earth")));
-        sp.Children.Add(Row(Ic.Map, "Maps", "Pan and zoom the world map, three map styles", "", () => MainWindow.Instance?.GoTo("maps")));
-        sp.Children.Add(Row(Ic.Search, "Search", $"Find sample places and {WorldData.Cities.Count} cities", "", () => MainWindow.Instance?.FocusSearch()));
-        sp.Children.Add(Row(Ic.Bookmark, "Saved lists", "Favorites, Want to go, a road trip and wonders", "", () => MainWindow.Instance?.GoTo("saved")));
-        sp.Children.Add(Row(Ic.Tour, "Tours", "Fly around the world from stop to stop", "", () => MainWindow.Instance?.PlayOnEarth(SamplePlaces.Tours[0])));
+        sp.Children.Add(Ui.CardHeader(Ic.Check, "Get around"));
+        sp.Children.Add(Row(Ic.Directions, "Directions", "Drive, walk, bike or fly, with every turn", "", () => MainWindow.Instance?.GoTo("directions")));
+        sp.Children.Add(Row(Ic.Food, "Explore nearby", "Restaurants, coffee, gas, EV charging and more", "", () => MainWindow.Instance?.GoTo("nearby")));
+        sp.Children.Add(Row(Ic.StreetView, "Street View", "Street-level and nearby photos", "", () => MainWindow.Instance?.StreetViewAt(MainWindow.Instance.Camera.Center)));
+        sp.Children.Add(Row(Ic.Ruler, "Measure & draw", "Distance, area and elevation", "", () => MainWindow.Instance?.GoTo("measure")));
+        sp.Children.Add(Row(Ic.Search, "Search", "Any address, business or place", "", () => MainWindow.Instance?.FocusSearch()));
         sp.Children.Add(Row(Ic.CalendarStar, "World holidays", "Every 2026 holiday for 242 places and every faith", "", () => MainWindow.Instance?.GoTo("holidays")));
         return Ui.Card(sp);
     }
@@ -182,12 +182,12 @@ public sealed class HomeView : UserControl
     private static FrameworkElement NextCard()
     {
         var sp = new StackPanel();
-        sp.Children.Add(Ui.CardHeader(Ic.Sparkle, "Coming to GlobeHawk"));
-        foreach (var m in ModuleCatalog.Sidebar.Where(m => m.IsComingSoon).Take(5))
-        {
-            var key = m.Key;
-            sp.Children.Add(Row(m.Glyph, m.Title, m.Tagline, "", () => MainWindow.Instance?.GoTo(key)));
-        }
+        sp.Children.Add(Ui.CardHeader(Ic.Folder, "Yours"));
+        sp.Children.Add(Row(Ic.Folder, "Projects", "Placemarks, paths and shapes; KML, KMZ, GPX", $"{Library.Projects.Count}", () => MainWindow.Instance?.GoTo("projects")));
+        sp.Children.Add(Row(Ic.Tour, "Tours", "Guided tours and your own", $"{Library.Tours.Count + SamplePlaces.Tours.Count}", () => MainWindow.Instance?.GoTo("tours")));
+        sp.Children.Add(Row(Ic.Timeline, "Timeline", "Where you've been, private to this PC", $"{Library.Visits.Count}", () => MainWindow.Instance?.GoTo("timeline")));
+        sp.Children.Add(Row(Ic.Offline, "Offline maps", "Use GlobeHawk without the internet", "", () => MainWindow.Instance?.GoTo("offline")));
+        sp.Children.Add(Row(Ic.Layers, "Layers & imagery", "Streets, satellite, clouds, terrain and more", "", () => MainWindow.Instance?.GoTo("layers")));
         return Ui.Card(sp);
     }
 }

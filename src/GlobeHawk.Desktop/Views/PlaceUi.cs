@@ -169,12 +169,63 @@ public static class PlaceUi
         bg.Background = new LinearGradientBrush(color, Color.FromRgb((byte)(color.R * 0.45), (byte)(color.G * 0.45), (byte)(color.B * 0.55)), 35);
         banner.Children.Add(bg);
         banner.Children.Add(new TextBlock { Text = p.Glyph, Style = Ui.S("Icon"), FontSize = 44, Foreground = Brushes.White, Opacity = 0.92, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-        banner.Children.Add(new Border
+        var photoBox = new Border { CornerRadius = new CornerRadius(12), Visibility = Visibility.Collapsed };
+        banner.Children.Add(photoBox);
+        var creditText = new TextBlock { Foreground = Brushes.White, FontSize = 10.5, TextTrimming = TextTrimming.CharacterEllipsis };
+        var credit = new Button
         {
-            Background = new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0)), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 3, 8, 3),
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(10),
-            Child = new TextBlock { Text = "Photos coming soon", Foreground = Brushes.White, FontSize = 11 },
-        });
+            Style = Ui.S("BaseButton"), Background = new SolidColorBrush(Color.FromArgb(0x88, 0, 0, 0)), Padding = new Thickness(8, 3, 8, 3), MinHeight = 0,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8), MaxWidth = 330,
+            Content = creditText, Visibility = Visibility.Collapsed, ToolTip = "Open this photo on Wikimedia Commons",
+        };
+        banner.Children.Add(credit);
+        var strip = new WrapPanel { Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
+        GeoPhoto? shown = null;
+        credit.Click += (_, _) => { if (shown != null) OpenUrl(shown.PageUrl); };
+        void ShowPhoto(GeoPhoto ph)
+        {
+            shown = ph;
+            try
+            {
+                var img = new System.Windows.Media.Imaging.BitmapImage();
+                img.BeginInit();
+                img.UriSource = new Uri(ph.ThumbUrl);
+                img.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                img.EndInit();
+                photoBox.Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill };
+                photoBox.Visibility = Visibility.Visible;
+                creditText.Text = $"Photo: {ph.Credit}{(ph.License.Length > 0 ? " · " + ph.License : "")} · Wikimedia Commons";
+                credit.Visibility = Visibility.Visible;
+            }
+            catch { }
+        }
+        if (App.Settings.PlacePhotos && !Photos.Offline)
+        {
+            double radius = p.Kind switch { PlaceKind.Park or PlaceKind.Nature => 4000, PlaceKind.City => 2500, PlaceKind.Business or PlaceKind.Address => 250, _ => 600 };
+            root.Loaded += async (_, _) =>
+            {
+                if (strip.Tag != null) return;
+                strip.Tag = "loaded";
+                var photos = await Photos.NearAsync(p.Point, radius, 12);
+                if (photos.Count == 0) return;
+                ShowPhoto(photos[0]);
+                foreach (var ph in photos.Take(6))
+                {
+                    var thumb = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 6), Width = 58, Height = 44, ToolTip = ph.Title };
+                    try
+                    {
+                        var bi = new System.Windows.Media.Imaging.BitmapImage();
+                        bi.BeginInit(); bi.UriSource = new Uri(ph.ThumbUrl); bi.DecodePixelWidth = 120; bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.EndInit();
+                        thumb.Content = new Border { CornerRadius = new CornerRadius(6), Width = 58, Height = 44, Background = new ImageBrush(bi) { Stretch = Stretch.UniformToFill } };
+                    }
+                    catch { continue; }
+                    var target = ph;
+                    thumb.Click += (_, _) => ShowPhoto(target);
+                    strip.Children.Add(thumb);
+                }
+                strip.Visibility = strip.Children.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            };
+        }
         if (close != null)
         {
             var x = new Button { Style = Ui.S("BaseButton"), Padding = new Thickness(7), MinHeight = 28, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6), Foreground = Brushes.White, Content = Ui.Icon(Ic.Dismiss, 12).Also(i => i.Foreground = Brushes.White), ToolTip = "Close" };
@@ -183,6 +234,7 @@ public static class PlaceUi
             banner.Children.Add(x);
         }
         root.Children.Add(banner);
+        root.Children.Add(strip);
 
         root.Children.Add(new TextBlock { Text = p.Name, FontSize = 20, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 2) }
             .Also(t => { t.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont"); t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text"); }));
@@ -192,10 +244,10 @@ public static class PlaceUi
         // Actions (Google Maps style round buttons)
         var actions = new UniformGrid { Rows = 1, Margin = new Thickness(-4, 14, -4, 4) };
         actions.Children.Add(RoundAction(Ic.Directions, "Directions", () => MainWindow.Instance?.DirectionsTo(p), primary: true));
-        actions.Children.Add(RoundAction(Ic.Bookmark, "Save", () => Toaster.Soon("Saving places to your lists")));
+        actions.Children.Add(RoundAction(Ic.Bookmark, Library.ListsWith(p).Any() ? "Saved" : "Save", b => SaveMenu(b, p)));
         actions.Children.Add(RoundAction(otherView == "Earth" ? Ic.Globe : Ic.Map, otherView, openOther));
         actions.Children.Add(RoundAction(Ic.Food, "Nearby", () => MainWindow.Instance?.NearbyAround(p.Point)));
-        actions.Children.Add(RoundAction(Ic.Share, "Share", () => Toaster.Soon("Sharing places")));
+        actions.Children.Add(RoundAction(Ic.Share, "Share", b => ShareUi.PlaceMenu(b, p)));
         root.Children.Add(actions);
 
         root.Children.Add(Ui.Separator(false));
@@ -230,6 +282,11 @@ public static class PlaceUi
         coords.Children.Add(Ui.Icon(Ic.Location, 14, "Brush.TextMuted").Also(i => { i.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(i, Dock.Left); }));
         coords.Children.Add(Ui.Text(Geo.FormatCoordinates(p.Point), muted: true, size: 12.5));
         root.Children.Add(coords);
+        var more = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var sv = new Button { Style = Ui.S("LinkButton"), Padding = new Thickness(0), Margin = new Thickness(0, 0, 16, 0), Content = "Street View here ›" };
+        sv.Click += (_, _) => MainWindow.Instance?.StreetViewAt(p.Point);
+        more.Children.Add(sv);
+        root.Children.Add(more);
         if (p.OsmUrl is string osm)
         {
             var link = new Button { Style = Ui.S("LinkButton"), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0), Margin = new Thickness(0, 6, 0, 0), Content = "View on OpenStreetMap ↗" };
@@ -243,7 +300,41 @@ public static class PlaceUi
         return root;
     }
 
-    private static Button RoundAction(string glyph, string label, Action click, bool primary = false)
+    private static void OpenUrl(string url)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch { Toaster.Show("Couldn't open the browser."); }
+    }
+
+    /// <summary>The Save menu: tick the lists the place is in, or start a new list with it.</summary>
+    public static void SaveMenu(FrameworkElement anchor, Place p)
+    {
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        foreach (var l in Library.Lists)
+        {
+            var item = new MenuItem { Header = l.Name, IsCheckable = true, IsChecked = Library.Contains(l, p) };
+            var list = l;
+            item.Click += (_, _) => Toaster.Show(Library.Toggle(list, p) ? $"Saved to {list.Name}." : $"Removed from {list.Name}.");
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var add = new MenuItem { Header = "New list…" };
+        add.Click += (_, _) =>
+        {
+            if (ShareUi.Ask("New list", "Name the new list", "My places") is string name)
+            {
+                var l = Library.NewList(name);
+                Library.Toggle(l, p);
+                Toaster.Show($"Saved to {l.Name}.");
+            }
+        };
+        menu.Items.Add(add);
+        menu.IsOpen = true;
+    }
+
+    private static Button RoundAction(string glyph, string label, Action click, bool primary = false) => RoundAction(glyph, label, _ => click(), primary);
+
+    private static Button RoundAction(string glyph, string label, Action<Button> click, bool primary = false)
     {
         var sp = new StackPanel();
         var circle = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), HorizontalAlignment = HorizontalAlignment.Center, BorderThickness = new Thickness(primary ? 0 : 1) };
@@ -254,7 +345,7 @@ public static class PlaceUi
         sp.Children.Add(Ui.Text(label, size: 11.5).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 5, 0, 0); t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Accent"); }));
         var b = new Button { Style = Ui.S("BaseButton"), Content = sp, Padding = new Thickness(2, 6, 2, 4) };
         System.Windows.Automation.AutomationProperties.SetName(b, label);
-        b.Click += (_, _) => click();
+        b.Click += (_, _) => click(b);
         return b;
     }
 

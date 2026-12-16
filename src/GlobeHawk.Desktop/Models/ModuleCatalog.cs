@@ -85,8 +85,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "streetview", Title = "Street View", Glyph = Ic.StreetView,
-            Tagline = "Walk down streets in 360° photos.",
+            Key = "streetview", Title = "Street View", Glyph = Ic.StreetView, IsComingSoon = false,
+            Tagline = "Street-level photos (Mapillary) and photos taken nearby (Wikimedia Commons).",
             Description = "Drop the little person anywhere with blue lines on the map and look around in 360° street-level photos. Walk down the road with the arrows, step back in time to older photos of the same spot, look inside museums and landmarks, and add your own 360° photos.",
             PrimaryAction = "Open Street View",
             Kpis = ["Panoramas", "Time travel", "Your photos"],
@@ -103,8 +103,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "tours", Title = "Tours & stories", Glyph = Ic.Tour,
-            Tagline = "Guided flights around the globe, and your own tours.",
+            Key = "tours", Title = "Tours & stories", Glyph = Ic.Tour, IsComingSoon = false,
+            Tagline = "Guided tours and your own, flown from stop to stop on Earth.",
             Description = "Take guided tours that fly the globe from place to place with a story card at each stop, like Google Earth's Voyager. Make your own: record a flight, add stops, photos, text and narration, then play it full screen or share it. The Earth page can already play three sample tours.",
             PrimaryAction = "New tour",
             Kpis = ["Tours", "Stops", "Plays"],
@@ -121,8 +121,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "projects", Title = "Projects", Glyph = Ic.Folder,
-            Tagline = "Collections of placemarks, paths and shapes you build and share.",
+            Key = "projects", Title = "Projects", Glyph = Ic.Folder, IsComingSoon = false,
+            Tagline = "Placemarks, paths and shapes you draw or open from KML, KMZ and GPX.",
             Description = "Build a project on the globe: drop placemarks with notes and photos, draw paths and shapes, add full-screen slides and 3D views, then present it like a slide show or share it with family and friends to edit together. Projects can be imported from and exported to Google Earth KML and KMZ files.",
             PrimaryAction = "New project",
             Kpis = ["Projects", "Placemarks", "Shared"],
@@ -177,8 +177,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "timeline", Title = "Timeline", Glyph = Ic.Timeline,
-            Tagline = "Where you've been, kept only on your PC.",
+            Key = "timeline", Title = "Timeline", Glyph = Ic.Timeline, IsComingSoon = false,
+            Tagline = "A private diary of where you've been, kept only on this PC.",
             Description = "An optional, private diary of the places you've been, saved only on your own devices: trips and visits on a calendar, routes on the map, photos from ShutterHawk and LensHawk placed where they were taken, and an easy way to delete any day or all of it.",
             PrimaryAction = "Turn on",
             Kpis = ["Places visited", "Trips", "Miles"],
@@ -194,8 +194,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "offline", Title = "Offline maps", Glyph = Ic.Offline,
-            Tagline = "Download an area to use without internet.",
+            Key = "offline", Title = "Offline maps", Glyph = Ic.Offline, IsComingSoon = false,
+            Tagline = "Use maps without the internet: viewed maps and saved satellite imagery.",
             Description = "Download a city, park or whole region ahead of a trip and keep searching, browsing and getting driving directions without a connection. Offline areas update themselves on Wi-Fi and show how much space they use.",
             PrimaryAction = "Download an area",
             Kpis = ["Areas", "Space used", "Updated"],
@@ -212,7 +212,7 @@ public static class ModuleCatalog
 
     public static readonly ModuleInfo Settings = new()
     {
-        Key = "settings", Title = "Settings", Glyph = Ic.Settings,
+        Key = "settings", Title = "Settings", Glyph = Ic.Settings, IsComingSoon = false,
         Tagline = "Appearance, units, map style, navigation and more.",
         Description = "Choose light or dark mode, miles or kilometers, the starting view, default map style, globe options (atmosphere, stars, grid lines, 3D buildings), mouse and keyboard controls, navigation voice and route preferences, and where GlobeHawk keeps its offline maps.",
         PrimaryAction = "Save",

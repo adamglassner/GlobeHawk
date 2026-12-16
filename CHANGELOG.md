@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0 (2026-12-16)
+
+Every "coming soon" now works (part 3).
+
+- **Your own lists:** Saved is now yours, kept on this PC (starting from the sample lists): Save any place to one or more lists from its card, new list (Ctrl+N), rename, delete, take places out, make a list a trip or a tour, import from KML/KMZ/GPX, share as KML/KMZ/GPX or text. The sidebar and Home follow your lists.
+- **Street View:** Mapillary street-level photos with a free key (forward/back along the sequence, nearby photos, a small map to move around); otherwise photos taken nearby from Wikimedia Commons. Street View buttons on Earth, Maps, place cards and Home.
+- **Place photos** on place cards from Wikimedia Commons, with author and license.
+- **Projects:** draw placemarks, paths and shapes; name, describe, color; lengths and areas; open and save KML, KMZ and GPX (Ctrl+O); fly a project on Earth; turn its placemarks into a list.
+- **Tours & stories:** make your own tours from lists, projects or places; reorder, rename, delete, export; your tours also appear on Earth's Tours tab.
+- **Timeline:** import Google Maps Timeline (new on-device Timeline.json and old Takeout files) and GPX tracks, check in with "I'm here now", browse by day on the map, export a day, delete history. Private to this PC.
+- **Offline maps:** Work offline; save NASA imagery, night lights, borders and labels for the area on screen or the whole world; see and delete saved maps.
+- **Sharing and printing:** links to views and places, save or copy a picture, print (Ctrl+P). **Add a missing place** opens OpenStreetMap's editor where you're looking.
+- **Settings:** theme, miles or kilometers, start page, place photos, location fallback, back up, start over, About and credits.
+
 ## 0.4.0 (2026-12-16)
 
 Directions, Explore nearby, My location and Measure & draw (part 2 of turning every "coming soon" into a working feature).

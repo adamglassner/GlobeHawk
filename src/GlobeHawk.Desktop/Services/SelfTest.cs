@@ -792,12 +792,263 @@ public static class SelfTest
             finally { MyLocation.Fake = null; MyLocation.Clear(); }
         });
 
+        // ----- Your data: lists, projects, files, tours, Timeline, photos, offline, settings -----
+
+        Library.Reset();
+
+        await Check("your lists", () =>
+        {
+            Expect(Library.Lists.Count == SamplePlaces.Lists.Count, $"{Library.Lists.Count} starting lists");
+            var l = Library.NewList("  Weekend  ");
+            Expect(l.Name == "Weekend" && Library.Lists.Contains(l), "new list");
+            Expect(Library.Toggle(l, SamplePlaces.Eiffel) && Library.Contains(l, SamplePlaces.Eiffel), "saved");
+            Expect(Library.ListsWith(SamplePlaces.Eiffel).Contains(l), "lists with a place");
+            Expect(!Library.Toggle(l, SamplePlaces.Eiffel) && l.Places.Count == 0, "removed again");
+            Library.Toggle(l, SamplePlaces.Fuji);
+            Expect(SavedView.AsText(l).Contains("Mount Fuji") && SavedView.AsText(l).Contains("openstreetmap.org"), SavedView.AsText(l));
+            Library.Delete(l);
+            Expect(!Library.Lists.Contains(l), "deleted");
+        });
+
+        string tmp = Path.Combine(Path.GetTempPath(), "GlobeHawkSelfTest");
+        Directory.CreateDirectory(tmp);
+
+        await Check("KML, KMZ and GPX files", () =>
+        {
+            var items = new List<ProjectItem>
+            {
+                new() { Kind = ItemKind.Placemark, Name = "Café & bar", Description = "Line one", Color = "#E0464E", Points = [new(2.35, 48.86)] },
+                new() { Kind = ItemKind.Path, Name = "Walk", Color = "#1A73E8", Points = [new(2.35, 48.86), new(2.36, 48.87), new(2.37, 48.865)] },
+                new() { Kind = ItemKind.Shape, Name = "Park", Color = "#1E8E5A", Points = [new(2.3, 48.8), new(2.31, 48.8), new(2.31, 48.81), new(2.3, 48.81)] },
+            };
+            string kml = GeoFiles.ToKml("Paris", items, "A test");
+            var back = GeoFiles.ReadKml(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(kml)), "x");
+            Expect(back.Name == "Paris" && back.Items.Count == 3, $"KML round trip: {back.Items.Count} items");
+            Expect(back.Items[0].Name == "Café & bar" && back.Items[0].Kind == ItemKind.Placemark && back.Items[0].Color == "#E0464E", $"{back.Items[0].Name} {back.Items[0].Color}");
+            Expect(back.Items[1].Kind == ItemKind.Path && back.Items[1].Points.Count == 3, "path");
+            Expect(back.Items[2].Kind == ItemKind.Shape && back.Items[2].Points.Count == 4 && Near(Geo.Area(back.Items[2].Points), Geo.Area(items[2].Points), 1), "shape (the closing point is dropped)");
+            foreach (var ext in new[] { ".kmz", ".gpx", ".kml" })
+            {
+                string path = Path.Combine(tmp, "test" + ext);
+                GeoFiles.Export(path, "Paris", items);
+                var p = GeoFiles.Import(path);
+                Expect(p.Items.Count == 3 && p.Items.Count(i => i.Kind == ItemKind.Placemark) == 1, $"{ext}: {p.Items.Count} items");
+            }
+            const string googleEarth = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document><name>Trip</name>
+                <Style id="s1"><LineStyle><color>ff0000ff</color></LineStyle></Style>
+                <StyleMap id="m1"><Pair><key>normal</key><styleUrl>#s1</styleUrl></Pair></StyleMap>
+                <Folder><name>Day 1</name>
+                 <Placemark><name>Start</name><description><![CDATA[<b>Hotel</b><br>Front door]]></description><Point><coordinates>-122.4,37.8,0</coordinates></Point></Placemark>
+                 <Placemark><name>Drive</name><styleUrl>#m1</styleUrl><MultiGeometry><LineString><coordinates>-122.4,37.8 -122.3,37.7</coordinates></LineString><LineString><coordinates>-122.3,37.7 -122.2,37.6</coordinates></LineString></MultiGeometry></Placemark>
+                 <Placemark><name>Lake</name><Polygon><outerBoundaryIs><LinearRing><coordinates>-122.1,37.5 -122.0,37.5 -122.0,37.6 -122.1,37.5</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>-122.05,37.52 -122.04,37.52 -122.04,37.53 -122.05,37.52</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark>
+                 <Placemark><name>Track</name><gx:Track><gx:coord>-122 37 10</gx:coord><gx:coord>-121.9 37.1 10</gx:coord></gx:Track></Placemark>
+                </Folder></Document></kml>
+                """;
+            var ge = GeoFiles.ReadKml(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(googleEarth)), "x");
+            Expect(ge.Name == "Trip" && ge.Items.Count == 5, $"Google Earth KML: {ge.Items.Count} items");
+            Expect(ge.Items[0].Description == "Hotel\nFront door", $"description: {ge.Items[0].Description}");
+            Expect(ge.Items[1].Color == "#FF0000" && ge.Items[2].Color == "#FF0000", $"style map color {ge.Items[1].Color}");
+            Expect(ge.Items[3].Kind == ItemKind.Shape && ge.Items[3].Points.Count == 3, "polygon (holes ignored)");
+            Expect(ge.Items[4].Kind == ItemKind.Path && ge.Items[4].Points.Count == 2, "gx:Track");
+            const string gpx = """
+                <gpx version="1.0" creator="x"><wpt lat="45.5" lon="-122.6"><name>Summit</name></wpt>
+                <trk><name>Hike</name><trkseg><trkpt lat="45.5" lon="-122.6"/><trkpt lat="45.51" lon="-122.61"/></trkseg></trk></gpx>
+                """;
+            var g = GeoFiles.ReadGpx(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(gpx)), "x");
+            Expect(g.Items.Count == 2 && g.Items[0].Name == "Summit" && g.Items[1].Name == "Hike", $"GPX 1.0: {g.Items.Count}");
+            Expect(GeoFiles.KmlColor("7f00ff00") == "#00FF00", "KML color order");
+            bool threw = false;
+            try { GeoFiles.ReadKml(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<kml><Document/></kml>")), "x"); } catch (InvalidDataException) { threw = true; }
+            Expect(threw, "an empty file says so");
+        });
+
+        await Check("Projects page: open a file, draw, edit", async () =>
+        {
+            string path = Path.Combine(tmp, "test.kml");
+            var pv = await Open<ProjectsView>(window, "projects");
+            var project = pv.ImportFile(path) ?? throw new InvalidOperationException("import failed");
+            await Idle();
+            Expect(pv.Current == project && Library.Projects[0] == project, "opened as a project");
+            Expect(pv.Map.Shapes.Count == 2 && pv.Map.Pins.Count == 1, $"{pv.Map.Shapes.Count} lines/shapes and {pv.Map.Pins.Count} pins");
+            pv.StartTool(ItemKind.Path);
+            Expect(pv.Map.MeasureMode, "clicks draw");
+            pv.ClickAt(new GeoPoint(0, 0)); pv.ClickAt(new GeoPoint(1, 0)); pv.ClickAt(new GeoPoint(1, 1));
+            pv.FinishTool();
+            Expect(project.Items.Count == 4 && project.Items[3].Kind == ItemKind.Path && project.Items[3].Points.Count == 3 && pv.SelectedItem == project.Items[3], "drew a path");
+            pv.StartTool(ItemKind.Shape);
+            pv.ClickAt(new GeoPoint(0, 0)); pv.ClickAt(new GeoPoint(1, 0));
+            pv.FinishTool();
+            Expect(project.Items.Count == 4, "a two-corner shape isn't kept");
+            pv.StartTool(ItemKind.Placemark);
+            pv.ClickAt(new GeoPoint(5, 5));
+            Expect(project.Items.Count == 5 && project.Items[4].Kind == ItemKind.Placemark && pv.Tool == null && !pv.Map.MeasureMode, "placed a placemark");
+            pv.Select(project.Items[1], fly: true);
+            await Idle();
+            Expect(pv.SelectedItem == project.Items[1], "select an item");
+            pv.ShowList();
+            Expect(pv.Current == null && pv.Map.Shapes.Count == 0, "back to all projects");
+            Library.Delete(project);
+        });
+
+        await Check("Tours page: make and edit a tour", async () =>
+        {
+            var tv = await Open<ToursView>(window, "tours");
+            var tour = Library.NewTour("Test tour", Library.Lists[0].Places);
+            tv.Edit(tour);
+            await Idle();
+            Expect(tv.Editing == tour && tour.Stops.Count == Library.Lists[0].Places.Count, "editing");
+            var first = tour.Stops[0];
+            (tour.Stops[0], tour.Stops[1]) = (tour.Stops[1], tour.Stops[0]);
+            Expect(tour.Stops[1] == first, "reorder");
+            var earth = await Open<EarthView>(window, "earth");
+            earth.ShowTab("Tours");
+            Library.Delete(tour);
+            Expect(!Library.Tours.Contains(tour), "deleted");
+        });
+
+        await Check("Timeline: import Google and GPX history", async () =>
+        {
+            const string onDevice = """
+                {"semanticSegments":[
+                 {"startTime":"2025-06-01T08:00:00.000-04:00","endTime":"2025-06-01T09:00:00.000-04:00","visit":{"topCandidate":{"semanticType":"HOME","placeLocation":{"latLng":"40.7128°, -74.0060°"}}}},
+                 {"startTime":"2025-06-01T09:00:00.000-04:00","endTime":"2025-06-01T09:30:00.000-04:00","activity":{"start":{"latLng":"40.7128°, -74.0060°"},"end":{"latLng":"40.7580°, -73.9855°"},"distanceMeters":5800.5,"topCandidate":{"type":"IN_PASSENGER_VEHICLE"}}},
+                 {"startTime":"2025-06-01T09:00:00.000-04:00","endTime":"2025-06-01T09:30:00.000-04:00","timelinePath":[{"point":"40.72°, -74.00°","time":"2025-06-01T09:10:00.000-04:00"},{"point":"40.74°, -73.99°","time":"2025-06-01T09:20:00.000-04:00"}]},
+                 {"startTime":"2025-06-01T09:30:00.000-04:00","endTime":"2025-06-01T12:00:00.000-04:00","visit":{"topCandidate":{"semanticType":"UNKNOWN","placeLocation":{"latLng":"40.7580°, -73.9855°"}}}}
+                ]}
+                """;
+            var r = TimelineFiles.ReadJson(onDevice);
+            Expect(r.Visits.Count == 2 && r.Trips.Count == 1, $"{r.Visits.Count} visits, {r.Trips.Count} trips");
+            Expect(r.Visits[0].Name == "Home" && Near(r.Visits[0].Lat, 40.7128, 1e-6) && Near(r.Visits[0].Lon, -74.006, 1e-6), "home");
+            Expect(r.Trips[0].Mode == "Driving" && r.Trips[0].Points.Count == 4 && Near(r.Trips[0].Meters, 5800.5, 0.1), $"trip {r.Trips[0].Mode} {r.Trips[0].Points.Count}");
+            const string iphone = """[{"startTime":"2025-06-02T10:00:00-04:00","endTime":"2025-06-02T11:00:00-04:00","visit":{"topCandidate":{"placeLocation":"geo:40.689247,-74.044502","semanticType":"Unknown"}}}]""";
+            Expect(TimelineFiles.ReadJson(iphone).Visits.Single().Lon == -74.044502, "iPhone geo: format");
+            const string takeout = """
+                {"timelineObjects":[
+                 {"placeVisit":{"location":{"latitudeE7":407484405,"longitudeE7":-739856644,"name":"Empire State Building","address":"20 W 34th St\nNew York"},"duration":{"startTimestamp":"2019-05-04T14:00:00Z","endTimestamp":"2019-05-04T15:00:00Z"}}},
+                 {"activitySegment":{"startLocation":{"latitudeE7":407484405,"longitudeE7":-739856644},"endLocation":{"latitudeE7":407127753,"longitudeE7":-740059728},"duration":{"startTimestamp":"2019-05-04T15:00:00Z","endTimestamp":"2019-05-04T15:40:00Z"},"distance":4500,"activityType":"WALKING","waypointPath":{"waypoints":[{"latE7":407300000,"lngE7":-739950000}]}}}
+                ]}
+                """;
+            var t = TimelineFiles.ReadJson(takeout);
+            Expect(t.Visits.Single().Name == "Empire State Building" && t.Visits[0].Address == "20 W 34th St, New York", t.Visits[0].Address);
+            Expect(t.Trips.Single().Mode == "Walking" && t.Trips[0].Points.Count == 3, "takeout trip");
+            bool threw = false;
+            try { TimelineFiles.ReadJson("""{"locations":[]}"""); } catch (InvalidDataException ex) { threw = ex.Message.Contains("Records.json"); }
+            Expect(threw, "Records.json explains what to use instead");
+
+            Library.ClearTimeline();
+            string file = Path.Combine(tmp, "Timeline.json");
+            File.WriteAllText(file, onDevice);
+            var tl = await Open<TimelineView>(window, "timeline");
+            Expect(tl.Import(file) == 2, "imported 2 visits");
+            Expect(tl.Import(file) == 0, "importing again adds nothing");
+            Expect(tl.Day == new DateTime(2025, 6, 1) || tl.Day == DateTimeOffset.Parse("2025-06-01T09:30:00-04:00").LocalDateTime.Date, $"shows {tl.Day}");
+            Expect(tl.Map.Pins.Count == 2 && tl.Map.Shapes.Count == 1, $"{tl.Map.Pins.Count} pins, {tl.Map.Shapes.Count} paths");
+            Expect(tl.DayItems(tl.Day!.Value).Count() == 3, "export items");
+            const string gpxTrack = """<gpx><trk><type>cycling</type><trkseg><trkpt lat="45.5" lon="-122.6"><time>2025-07-04T10:00:00Z</time></trkpt><trkpt lat="45.52" lon="-122.62"><time>2025-07-04T10:30:00Z</time></trkpt></trkseg></trk></gpx>""";
+            var gr = TimelineFiles.ReadGpx(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(gpxTrack)));
+            Expect(gr.Trips.Single().Mode == "Cycling" && (gr.Trips[0].End - gr.Trips[0].Start).TotalMinutes == 30, "GPX ride");
+            Library.ClearTimeline();
+        });
+
+        const string commons = """
+            {"query":{"pages":{
+             "-1":{"title":"File:Eiffel Tower at night.jpg","coordinates":[{"lat":48.8583,"lon":2.2945}],"imageinfo":[{"thumburl":"https://upload.wikimedia.org/thumb/480px-a.jpg","url":"https://upload.wikimedia.org/a.jpg","descriptionurl":"https://commons.wikimedia.org/wiki/File:a.jpg","extmetadata":{"Artist":{"value":"<a href='x'>Jane Doe</a>"},"LicenseShortName":{"value":"CC BY-SA 4.0"}}}]},
+             "-2":{"title":"File:Map.svg","imageinfo":[{"thumburl":"https://upload.wikimedia.org/thumb/480px-b.png","url":"https://upload.wikimedia.org/b.svg","descriptionurl":"x"}]},
+             "-3":{"title":"File:Far_away.jpg","coordinates":[{"lat":48.87,"lon":2.30}],"imageinfo":[{"thumburl":"https://upload.wikimedia.org/thumb/480px-c.jpg","url":"https://upload.wikimedia.org/c.jpg","descriptionurl":"y"}]}
+            }}}
+            """;
+        const string mapillary = """
+            {"data":[
+             {"id":"111","thumb_1024_url":"https://x/1.jpg","thumb_2048_url":"https://x/1b.jpg","computed_geometry":{"type":"Point","coordinates":[2.2946,48.8584]},"captured_at":1690000000000,"computed_compass_angle":92.5,"sequence":"s1","creator":{"username":"walker"}},
+             {"id":"222","thumb_1024_url":"https://x/2.jpg","geometry":{"type":"Point","coordinates":[2.2950,48.8585]},"captured_at":1690000005000,"compass_angle":95,"sequence":"s1"}
+            ]}
+            """;
+
+        await Check("place photos and Street View", async () =>
+        {
+            var near = new GeoPoint(2.2945, 48.8583);
+            var photos = Photos.ParseCommons(commons, near);
+            Expect(photos.Count == 2 && photos[0].Credit == "Jane Doe" && photos[0].License == "CC BY-SA 4.0" && photos[0].Title == "Eiffel Tower at night", $"{photos.Count} photos, {photos.FirstOrDefault()?.Credit}");
+            Expect(photos[1].Title == "Far away", "titles from file names");
+            var street = Photos.ParseMapillary(mapillary, near);
+            Expect(street.Count == 2 && street[0].Id == "111" && street[0].Heading == 92.5 && street[0].Credit == "walker" && street[1].Heading == 95, "Mapillary parsing");
+            Expect(Photos.Compass(92.5) == "E" && Photos.Compass(359) == "N" && Photos.Compass(225) == "SW", "compass");
+            Expect(Photos.MapillaryUrl(near, 100, "MLY|1").Contains("access_token=MLY%7C1"), "token is escaped");
+
+            Photos.FakeWeb = url => url.StartsWith("https://commons.wikimedia.org/w/api.php") ? commons : url.StartsWith("https://graph.mapillary.com/images") ? mapillary : null;
+            var keys = new Dictionary<string, string>(App.Settings.ApiKeys);
+            try
+            {
+                App.Settings.ApiKeys.Remove("Mapillary");
+                window.StreetViewAt(near);
+                await Idle();
+                var sv = window.CurrentPage as StreetViewView ?? throw new InvalidOperationException("Street View not shown");
+                if (sv.Pending != null) await sv.Pending;
+                Expect(!sv.Street && sv.Shown.Count == 2 && sv.Message.Contains("Mapillary key"), $"without a key: {sv.Shown.Count} photos, {sv.Message}");
+                App.Settings.ApiKeys["Mapillary"] = "test";
+                await sv.LoadAsync(near);
+                Expect(sv.Street && sv.Shown.Count == 2 && sv.Index == 0, $"with a key: street {sv.Street}, {sv.Shown.Count}");
+                sv.Step(1);
+                Expect(sv.Index == 1, "forward along the sequence");
+                sv.Step(-1);
+                Expect(sv.Index == 0, "and back");
+                var maps = await Open<MapsView>(window, "maps");
+                maps.Map.Selected = SamplePlaces.Eiffel;
+                await Idle();
+            }
+            finally
+            {
+                Photos.FakeWeb = null;
+                App.Settings.ApiKeys.Clear();
+                foreach (var kv in keys) App.Settings.ApiKeys[kv.Key] = kv.Value;
+            }
+        });
+
+        await Check("Offline maps", async () =>
+        {
+            Expect(TileService.TilesFor(-180, -85, 179.99, 85, 0, 0).Count == 1, "one tile for the world at zoom 0");
+            Expect(TileService.TilesFor(-180, -85, 179.99, 85, 0, 2).Count == 21, "1 + 4 + 16");
+            var across = TileService.TilesFor(170, -10, -170, 10, 3, 3);
+            Expect(across.Count == 4 && across.All(t => t.X is 7 or 0), $"across the date line: {string.Join(" ", across)}");
+            var ov = await Open<OfflineView>(window, "offline");
+            var plan = OfflineView.PlanArea(-123, 37, -122, 38, 6);
+            Expect(plan.Count > 0 && plan.All(p => OfflineView.Downloadable.Contains(p.Source)), $"{plan.Count} images planned");
+            TileService.FakeDownloader = _ => [1, 2, 3];
+            try { Expect(await ov.RunAsync(plan, "the test area") == plan.Count, ov.StatusText); }
+            finally { TileService.FakeDownloader = null; }
+            ov.SetWorkOffline(true);
+            Expect(TileService.LooksOffline, "working offline");
+            ov.SetWorkOffline(false);
+            Expect(!App.Settings.WorkOffline, "back online");
+        });
+
+        await Check("Settings, units and sharing", async () =>
+        {
+            await Open<SettingsView>(window, "settings");
+            SettingsView.SetMetric(true);
+            Expect(Geo.FormatDistance(1500) == "1.5 km" && Geo.FormatDistance(250) == "250 m" && Geo.FormatArea(2e6) == "2.0 km²" && Geo.FormatHeight(100) == "100 m", Geo.FormatDistance(1500));
+            SettingsView.SetMetric(false);
+            Expect(Geo.FormatDistance(1609.344 * 5) == "5.0 mi", "back to miles");
+            Expect(ShareUi.Link(new GeoPoint(-74.0445, 40.6892), 15) == "https://www.openstreetmap.org/?mlat=40.68920&mlon=-74.04450#map=15/40.68920/-74.04450", ShareUi.Link(new GeoPoint(-74.0445, 40.6892), 15));
+            var maps = await Open<MapsView>(window, "maps");
+            await Idle();
+            var shot = ShareUi.Snapshot(maps.Map);
+            Expect(shot.PixelWidth == (int)(maps.Map.ActualWidth * 2), "picture of the map");
+            string png = Path.Combine(tmp, "map.png");
+            ShareUi.SavePng(maps.Map, png);
+            Expect(new FileInfo(png).Length > 1000, "saved the picture");
+        });
+
+        try { Directory.Delete(tmp, true); } catch { }
+
         await Check("Saved: filters and mini maps", async () =>
         {
             var saved = await Open<SavedView>(window, "saved");
             Expect(saved.Shown.Count() == SamplePlaces.Lists.Count, "All shows every list");
             saved.SetFilter("Want to go");
-            Expect(saved.Shown.Single() == SamplePlaces.WantToGo, "Want to go filter");
+            Expect(saved.Shown.Single().Name == SamplePlaces.WantToGo.Name && saved.Shown.Single().Places.Count == SamplePlaces.WantToGo.Places.Count, "Want to go filter");
             saved.SetFilter("All");
             await Idle();
         });

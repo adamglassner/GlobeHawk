@@ -104,7 +104,8 @@ public sealed class MapsView : UserControl
         var controls = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 18, 80) };
         controls.Children.Add(EarthView.MapButton(Ic.MyLocation, "My location", async _ => await EarthView.ShowMyLocation(Map, 4_000_000)));
         controls.Children.Add(EarthView.MapButton(Ic.Ruler, "Measure distance and area", _ => ShowMeasure()));
-        controls.Children.Add(EarthView.MapButton(Ic.StreetView, "Street View", _ => Toaster.Soon("Street View")));
+        controls.Children.Add(EarthView.MapButton(Ic.StreetView, "Street View here", _ => MainWindow.Instance?.StreetViewAt(Map.Selected?.Point ?? Map.Camera.Center)));
+        controls.Children.Add(EarthView.MapButton(Ic.Share, "Share, save a picture or print", b => ShareUi.ViewMenu(b, Map)));
         controls.Children.Add(EarthView.MapButton(Ic.ZoomIn, "Zoom in (+)", _ => Map.ZoomBy(2)));
         controls.Children.Add(EarthView.MapButton(Ic.ZoomOut, "Zoom out (−)", _ => Map.ZoomBy(0.5)));
         controls.Children.Add(EarthView.MapButton(Ic.Globe, "Switch to Earth (globe view)", _ => MainWindow.Instance?.GoTo("earth")));
@@ -271,7 +272,7 @@ public sealed class MapsView : UserControl
         }
         var list = new StackPanel();
         list.Children.Add(new TextBlock { Text = "SAVED", Style = Ui.S("SectionLabel") });
-        foreach (var l in SamplePlaces.Lists)
+        foreach (var l in Library.Lists)
         {
             var row = new DockPanel();
             var badge = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Margin = new Thickness(0, 0, 12, 0), Background = GeoPalette.B(l.Color) };

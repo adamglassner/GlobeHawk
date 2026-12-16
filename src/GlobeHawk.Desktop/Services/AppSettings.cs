@@ -28,6 +28,18 @@ public sealed class AppSettings
     public bool ShowTraffic { get; set; }
     public bool ShowFires { get; set; }
 
+    /// <summary>Kilometers and meters instead of miles and feet.</summary>
+    public bool Metric { get; set; }
+    /// <summary>Never download maps; show only what's already on this PC (Offline maps).</summary>
+    public bool WorkOffline { get; set; }
+    /// <summary>If Windows location is off, guess roughly from the internet address.</summary>
+    public bool LocationFallback { get; set; } = true;
+    /// <summary>Show photos (Wikimedia Commons) on place cards.</summary>
+    public bool PlacePhotos { get; set; } = true;
+    /// <summary>Which page GlobeHawk opens on: "last", "home", "earth" or "maps".</summary>
+    public string StartPage { get; set; } = "home";
+    public string? LastPage { get; set; }
+
     /// <summary>Directions' last travel mode (Drive, Walk, Bike, Transit, Fly).</summary>
     public string TravelMode { get; set; } = "Drive";
 

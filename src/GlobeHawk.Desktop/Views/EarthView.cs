@@ -79,13 +79,13 @@ public sealed class EarthView : UserControl
         }));
         tools.Children.Add(MapButton(Ic.Sparkle, "I'm feeling lucky", _ => FeelingLucky()));
         tools.Children.Add(MapButton(Ic.Ruler, "Measure distance and area", _ => ToggleMeasure()));
-        tools.Children.Add(MapButton(Ic.Share, "Share this view", _ => Toaster.Soon("Sharing views")));
+        tools.Children.Add(MapButton(Ic.Share, "Share, save a picture or print", b => ShareUi.ViewMenu(b, Globe)));
         root.Children.Add(tools);
 
         // ----- Bottom right: compass, zoom, Street View, Maps -----
         var controls = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 18, 46) };
         controls.Children.Add(MapButton(Ic.Compass, "Reset the view (north up, whole Earth)", _ => ResetView()));
-        controls.Children.Add(MapButton(Ic.StreetView, "Street View", _ => Toaster.Soon("Street View")));
+        controls.Children.Add(MapButton(Ic.StreetView, "Street View here", _ => MainWindow.Instance?.StreetViewAt(Globe.Selected?.Point ?? Globe.Camera.Center)));
         controls.Children.Add(MapButton(Ic.MyLocation, "My location", async _ => await ShowMyLocation(Globe, 60_000)));
         controls.Children.Add(MapButton(Ic.ZoomIn, "Zoom in (+)", _ => Globe.ZoomBy(1.6)));
         controls.Children.Add(MapButton(Ic.ZoomOut, "Zoom out (−)", _ => Globe.ZoomBy(1 / 1.6)));
@@ -207,7 +207,7 @@ public sealed class EarthView : UserControl
         if (tab == "Tours")
         {
             list.Children.Add(Ui.Wrap("Guided flights around the globe. Pick one to fly from stop to stop.", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(2, 0, 2, 8)));
-            foreach (var tour in SamplePlaces.Tours)
+            foreach (var tour in Library.Tours.Concat(SamplePlaces.Tours))
             {
                 var row = new DockPanel();
                 var badge = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 12, 0), Background = GeoPalette.B(tour.Color) };
@@ -225,7 +225,7 @@ public sealed class EarthView : UserControl
                 b.Click += (_, _) => PlayTour(t);
                 list.Children.Add(b);
             }
-            list.Children.Add(Ui.SoonButton("Making your own tours", Ic.Add, "New tour", "GhostButton").Also(b => { b.Margin = new Thickness(0, 8, 0, 0); b.HorizontalAlignment = HorizontalAlignment.Left; }));
+            list.Children.Add(DirectionsPanel.SmallButton(Ic.Add, "New tour", () => MainWindow.Instance?.GoTo("tours")).Also(b => { b.Margin = new Thickness(0, 8, 0, 0); b.HorizontalAlignment = HorizontalAlignment.Left; }));
         }
         else
         {

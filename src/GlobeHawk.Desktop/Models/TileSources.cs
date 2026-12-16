@@ -177,6 +177,7 @@ public static class TileSources
         ("MapTiler", "Satellite HD: sharp satellite imagery down to street level", "https://cloud.maptiler.com/account/keys/"),
         ("TomTom", "Live traffic on the map", "https://developer.tomtom.com/user/register"),
         ("FIRMS", "Wildfires detected by satellite (NASA FIRMS map key)", "https://firms.modaps.eosdis.nasa.gov/api/map_key/"),
+        ("Mapillary", "Street View: street-level photos (Mapillary client access token, free)", "https://www.mapillary.com/dashboard/developers"),
     ];
 
     public static TileSource? Find(string id) => All.FirstOrDefault(s => s.Id == id);

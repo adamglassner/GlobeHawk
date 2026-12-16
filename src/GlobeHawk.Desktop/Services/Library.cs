@@ -1,0 +1,240 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using GlobeHawk.Models;
+
+namespace GlobeHawk.Services;
+
+public enum ItemKind { Placemark, Path, Shape }
+
+/// <summary>Something in a project: a placemark (one point), a path (a line) or a shape (a closed area).</summary>
+public sealed class ProjectItem
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public ItemKind Kind { get; set; }
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Color { get; set; } = "#E0464E";
+    public List<GeoPoint> Points { get; set; } = [];
+
+    [JsonIgnore] public GeoPoint Center => Points.Count == 0 ? default : Kind == ItemKind.Placemark ? Points[0] : new GeoPoint(Points.Average(p => p.Lon), Points.Average(p => p.Lat));
+    [JsonIgnore] public string Measure => Kind switch
+    {
+        ItemKind.Path => Geo.FormatDistance(Geo.PathLength(Points)),
+        ItemKind.Shape => Geo.FormatArea(Geo.Area(Points)),
+        _ => Geo.FormatCoordinates(Points.FirstOrDefault()),
+    };
+    [JsonIgnore] public string Glyph => Kind switch { ItemKind.Path => Ic.Route, ItemKind.Shape => Ic.Shapes, _ => Ic.Pin };
+
+    public Place AsPlace() => new()
+    {
+        Id = "item:" + Id, Name = Name.Length > 0 ? Name : "Placemark", Area = Description.Length > 0 ? Description : Geo.FormatCoordinates(Center),
+        Lat = Center.Lat, Lon = Center.Lon, Kind = PlaceKind.Address, Description = Description, ViewRadius = 400_000,
+    };
+}
+
+/// <summary>A project (like Google Earth's): placemarks, paths and shapes you draw or import from KML, KMZ or GPX.</summary>
+public sealed class Project
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "Untitled project";
+    public string Description { get; set; } = "";
+    public DateTime Created { get; set; } = DateTime.Now;
+    public List<ProjectItem> Items { get; set; } = [];
+}
+
+/// <summary>A place you were (Timeline). Times are local.</summary>
+public sealed class Visit
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public string Address { get; set; } = "";
+    public double Lat { get; set; }
+    public double Lon { get; set; }
+    public DateTime Start { get; set; }
+    public DateTime? End { get; set; }
+    public string Source { get; set; } = "";
+    [JsonIgnore] public GeoPoint Point => new(Lon, Lat);
+}
+
+/// <summary>A trip between visits (Timeline): the path you took.</summary>
+public sealed class TimelineTrip
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public DateTime Start { get; set; }
+    public DateTime End { get; set; }
+    public string Mode { get; set; } = "";
+    public List<GeoPoint> Points { get; set; } = [];
+    public double Meters { get; set; }
+}
+
+/// <summary>
+/// Everything you make in GlobeHawk, kept only on this PC (%LocalAppData%\GlobeHawk\library.json): your saved
+/// lists, projects, your own tours and your Timeline. The first time, the sample lists become your starting lists.
+/// Automated runs (self-test, screenshots) work on an in-memory copy and never touch the file.
+/// </summary>
+public static class Library
+{
+    private sealed class Data
+    {
+        public int Version { get; set; } = 1;
+        public List<SavedList> Lists { get; set; } = [];
+        public List<Project> Projects { get; set; } = [];
+        public List<Tour> Tours { get; set; } = [];
+        public List<Visit> Visits { get; set; } = [];
+        public List<TimelineTrip> Trips { get; set; } = [];
+    }
+
+    private static Data? _data;
+    private static Data D => _data ??= Load();
+
+    public static List<SavedList> Lists => D.Lists;
+    public static List<Project> Projects => D.Projects;
+    public static List<Tour> Tours => D.Tours;
+    public static List<Visit> Visits => D.Visits;
+    public static List<TimelineTrip> Trips => D.Trips;
+
+    /// <summary>Raised (on the UI thread) after anything changes.</summary>
+    public static event Action? Changed;
+
+    public static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GlobeHawk", "library.json");
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, IgnoreReadOnlyProperties = true, Converters = { new JsonStringEnumConverter() } };
+
+    private static bool Automated => SelfTest.IsRunning || Screenshots.IsRunning;
+
+    private static Data Load()
+    {
+        if (!Automated)
+        {
+            try
+            {
+                if (File.Exists(FilePath) && JsonSerializer.Deserialize<Data>(File.ReadAllText(FilePath), Json) is Data d) return d;
+            }
+            catch
+            {
+                // Keep a copy of a file we couldn't read, then start fresh.
+                try { File.Copy(FilePath, FilePath + ".unreadable", true); } catch { }
+            }
+        }
+        return Seed();
+    }
+
+    private static Data Seed()
+    {
+        var d = new Data();
+        foreach (var l in SamplePlaces.Lists)
+            d.Lists.Add(new SavedList { Name = l.Name, Glyph = l.Glyph, Color = l.Color, Note = l.Note, IsTrip = l.IsTrip, Places = [.. l.Places] });
+        return d;
+    }
+
+    /// <summary>Starts over with the sample lists and nothing else (Settings › Reset, and the self-test).</summary>
+    public static void Reset()
+    {
+        _data = Seed();
+        Save();
+    }
+
+    public static void Save()
+    {
+        Changed?.Invoke();
+        if (Automated) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            string tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(D, Json));
+            File.Move(tmp, FilePath, true);
+        }
+        catch
+        {
+            Toaster.Show("Couldn't save your places to disk. Check that there's free space.");
+        }
+    }
+
+    /// <summary>Everything as JSON (Settings › Export).</summary>
+    public static string ExportJson() => JsonSerializer.Serialize(D, Json);
+
+    // ----- Lists -----
+
+    private static readonly string[] ListColors = ["#2F7DE1", "#E8A317", "#1E8E5A", "#8B5CF6", "#E0464E", "#0E8FA8", "#D9822B"];
+
+    public static SavedList NewList(string name, bool isTrip = false)
+    {
+        var l = new SavedList { Name = name.Trim().Length > 0 ? name.Trim() : "New list", Glyph = isTrip ? Ic.Car : Ic.Bookmark, Color = ListColors[Lists.Count % ListColors.Length], IsTrip = isTrip, Note = isTrip ? "Trip" : "" };
+        Lists.Add(l);
+        Save();
+        return l;
+    }
+
+    public static bool Contains(SavedList l, Place p) => l.Places.Any(x => Same(x, p));
+
+    public static bool Same(Place a, Place b) => a.Id == b.Id || (a.Name == b.Name && Geo.Distance(a.Point, b.Point) < 30);
+
+    /// <summary>Adds the place to the list, or takes it out if it's already there. Returns true if it's now in the list.</summary>
+    public static bool Toggle(SavedList l, Place p)
+    {
+        int i = l.Places.FindIndex(x => Same(x, p));
+        if (i >= 0) l.Places.RemoveAt(i); else l.Places.Add(p);
+        Save();
+        return i < 0;
+    }
+
+    public static void Remove(SavedList l, Place p)
+    {
+        l.Places.RemoveAll(x => Same(x, p));
+        Save();
+    }
+
+    public static void Delete(SavedList l) { Lists.Remove(l); Save(); }
+
+    public static IEnumerable<SavedList> ListsWith(Place p) => Lists.Where(l => Contains(l, p));
+
+    // ----- Projects -----
+
+    public static Project NewProject(string name)
+    {
+        var p = new Project { Name = name.Trim().Length > 0 ? name.Trim() : "Untitled project" };
+        Projects.Insert(0, p);
+        Save();
+        return p;
+    }
+
+    public static void Delete(Project p) { Projects.Remove(p); Save(); }
+
+    // ----- Tours -----
+
+    public static Tour NewTour(string title, IEnumerable<Place> stops)
+    {
+        var t = new Tour { Title = title.Trim().Length > 0 ? title.Trim() : "My tour", Summary = "", Glyph = Ic.Tour, Color = "#0F7C93", Stops = stops.ToList() };
+        Tours.Insert(0, t);
+        Save();
+        return t;
+    }
+
+    public static void Delete(Tour t) { Tours.Remove(t); Save(); }
+
+    // ----- Timeline -----
+
+    /// <summary>Adds visits and trips, skipping ones already there (same place and start time). Returns how many visits were new.</summary>
+    public static int AddTimeline(IEnumerable<Visit> visits, IEnumerable<TimelineTrip> trips)
+    {
+        int added = 0;
+        var keys = new HashSet<string>(Visits.Select(VisitKey));
+        foreach (var v in visits)
+            if (keys.Add(VisitKey(v))) { Visits.Add(v); added++; }
+        var tripKeys = new HashSet<DateTime>(Trips.Select(t => t.Start));
+        foreach (var t in trips)
+            if (tripKeys.Add(t.Start)) Trips.Add(t);
+        Visits.Sort((a, b) => a.Start.CompareTo(b.Start));
+        Trips.Sort((a, b) => a.Start.CompareTo(b.Start));
+        Save();
+        return added;
+    }
+
+    private static string VisitKey(Visit v) => $"{v.Start:O}|{Math.Round(v.Lat, 4)}|{Math.Round(v.Lon, 4)}";
+
+    public static void Delete(Visit v) { Visits.Remove(v); Save(); }
+
+    public static void ClearTimeline() { Visits.Clear(); Trips.Clear(); Save(); }
+}

@@ -56,7 +56,7 @@
                             </StackPanel>
                             <TextBlock FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="17"
                                        Foreground="{DynamicResource Brush.SidebarMuted}"
-                                       Text="Sample places on a simplified world. Imagery, directions and Street View are coming soon." />
+                                       Text="Real maps, directions, Street View, projects and Timeline. Your places stay on this PC." />
                         </StackPanel>
                     </Border>
                     <Button x:Name="ThemeButton" Style="{StaticResource SidebarButton}" Click="Theme_Click">

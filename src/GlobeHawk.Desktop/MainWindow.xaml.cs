@@ -44,7 +44,10 @@ public partial class MainWindow : Window
             if (Screenshots.IsRunning) { Application.Current.Shutdown(await Screenshots.RunAsync(this)); return; }
         };
 
-        GoTo(App.StartPage ?? "home");
+        Geo.Metric = s.Metric && !SelfTest.IsRunning && !Screenshots.IsRunning;
+        Library.Changed += BuildLists;
+        string start = App.StartPage ?? (SelfTest.IsRunning || Screenshots.IsRunning ? "home" : s.StartPage == "last" ? s.LastPage ?? "home" : s.StartPage);
+        GoTo(ModuleCatalog.Find(start) != null ? start : "home");
     }
 
     // ----- Navigation -----
@@ -87,6 +90,12 @@ public partial class MainWindow : Window
             "holidays" => new HolidaysView(),
             "layers" => new LayersView(),
             "directions" or "nearby" or "measure" => MapsWith(module.Key),
+            "projects" => new ProjectsView(Camera),
+            "tours" => new ToursView(),
+            "timeline" => new TimelineView(Camera),
+            "offline" => new OfflineView(),
+            "settings" => new SettingsView(),
+            "streetview" => new StreetViewView(_streetViewAt ?? Camera.Center),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
@@ -97,7 +106,7 @@ public partial class MainWindow : Window
     private void SetPage(FrameworkElement page)
     {
         // Earth and Maps fill the window; every other page scrolls with the usual Hawkline margins.
-        FrameworkElement host = page is EarthView or MapsView or HolidaysView
+        FrameworkElement host = page is EarthView or MapsView or HolidaysView or ProjectsView or TimelineView or StreetViewView
             ? page
             : new ScrollViewer
             {
@@ -139,6 +148,66 @@ public partial class MainWindow : Window
             maps.Map.Selected = place;
             AfterLayout(() => maps.Map.FlyTo(place));
         }
+    }
+
+    private GeoPoint? _streetViewAt;
+
+    /// <summary>Opens Street View at a point.</summary>
+    public void StreetViewAt(GeoPoint at)
+    {
+        _streetViewAt = at;
+        GoTo("streetview", force: true);
+    }
+
+    /// <summary>Opens Maps looking at a point.</summary>
+    public void ShowPointOnMap(GeoPoint at)
+    {
+        GoTo("maps");
+        if (CurrentPage is MapsView maps) AfterLayout(() => maps.Map.FlyTo(at, Math.Max(maps.Map.Camera.Radius, 1_500_000)));
+    }
+
+    /// <summary>Directions through every stop of a saved trip.</summary>
+    public void DirectionsForTrip(SavedList list)
+    {
+        if (CurrentPage is not MapsView) GoTo("directions");
+        if (CurrentPage is MapsView maps) _ = maps.ShowDirections().SetStops(list.Places);
+    }
+
+    /// <summary>Opens a KML, KMZ or GPX file in Projects.</summary>
+    public void OpenMapFile(string? path = null)
+    {
+        path ??= ShareUi.OpenFile(ProjectsView.FileFilter, "Open a KML, KMZ or GPX file");
+        if (path == null) return;
+        GoTo("projects");
+        if (CurrentPage is ProjectsView pv) pv.ImportFile(path);
+    }
+
+    /// <summary>Makes a new list (asking for its name) and shows it in Saved.</summary>
+    public void NewList()
+    {
+        if (ShareUi.Ask("New list", "Name the new list", "My places", "Create") is not string name) return;
+        var l = Library.NewList(name);
+        GoTo("saved", force: true);
+        if (CurrentPage is SavedView sv) sv.SetFilter(l.Name);
+    }
+
+    /// <summary>Opens OpenStreetMap's editor where you're looking, to add a missing place for everyone.</summary>
+    public void AddMissingPlace()
+    {
+        var url = $"https://www.openstreetmap.org/edit#map={Math.Clamp((int)Math.Round(ShareUi.ZoomFor(Camera.Radius)), 12, 19)}/{Camera.Center.Lat.ToString("F5", System.Globalization.CultureInfo.InvariantCulture)}/{Camera.Center.Lon.ToString("F5", System.Globalization.CultureInfo.InvariantCulture)}";
+        Toaster.Show("Opening OpenStreetMap's editor here. Places you add there show up in GlobeHawk's maps and search for everyone (sign-in needed).");
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    }
+
+    /// <summary>Prints the page you're on (the map or globe where there is one).</summary>
+    public void PrintPage()
+    {
+        FrameworkElement? target = CurrentPage switch
+        {
+            EarthView e => e.Globe, MapsView m => m.Map, ProjectsView p => p.Map, TimelineView t => t.Map, HolidaysView => PageHost,
+            _ => PageHost,
+        };
+        ShareUi.Print(target, ModuleCatalog.Find(_currentKey ?? "home")?.Title is string t2 ? $"GlobeHawk · {t2}" : "GlobeHawk");
     }
 
     private MapsView MapsWith(string tool)
@@ -197,7 +266,7 @@ public partial class MainWindow : Window
     private void BuildLists()
     {
         ListsPanel.Children.Clear();
-        foreach (var l in SamplePlaces.Lists)
+        foreach (var l in Library.Lists)
         {
             var row = new DockPanel();
             var count = new TextBlock { Text = l.Places.Count.ToString(), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
@@ -229,13 +298,13 @@ public partial class MainWindow : Window
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
-        Add("New list…   Ctrl+N", () => Toaster.Soon("Making new lists"));
+        Add("New list…   Ctrl+N", NewList);
         Add("New project…", () => GoTo("projects"));
         Add("New tour…", () => GoTo("tours"));
-        Add("Add a missing place…", () => Toaster.Soon("Adding places"));
+        Add("Add a missing place…", AddMissingPlace);
         menu.Items.Add(new Separator());
-        Add("Open KML / KMZ…   Ctrl+O", () => Toaster.Soon("Opening KML and KMZ files"));
-        Add("Import GPX track…", () => Toaster.Soon("Importing GPX tracks"));
+        Add("Open KML / KMZ / GPX…   Ctrl+O", () => OpenMapFile());
+        Add("Import location history…", () => GoTo("timeline"));
         menu.IsOpen = true;
     }
 
@@ -258,13 +327,13 @@ public partial class MainWindow : Window
             switch (e.Key)
             {
                 case Key.F: FocusSearch(); e.Handled = true; break;
-                case Key.N: Toaster.Soon("Making new lists"); e.Handled = true; break;
-                case Key.O: Toaster.Soon("Opening KML and KMZ files"); e.Handled = true; break;
+                case Key.N: NewList(); e.Handled = true; break;
+                case Key.O: OpenMapFile(); e.Handled = true; break;
                 case Key.D1: GoTo("earth"); e.Handled = true; break;
                 case Key.D2: GoTo("maps"); e.Handled = true; break;
                 case Key.D3: GoTo("saved"); e.Handled = true; break;
                 case Key.D4: GoTo("holidays"); e.Handled = true; break;
-                case Key.P: Toaster.Soon("Printing maps"); e.Handled = true; break;
+                case Key.P: PrintPage(); e.Handled = true; break;
                 case Key.OemComma: GoTo("settings"); e.Handled = true; break;
             }
         }
@@ -334,6 +403,7 @@ public partial class MainWindow : Window
         var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         s.WindowLeft = r.Left; s.WindowTop = r.Top; s.WindowWidth = r.Width; s.WindowHeight = r.Height;
         s.WindowMaximized = WindowState == WindowState.Maximized;
+        s.LastPage = _currentKey;
         s.CameraLon = Camera.Center.Lon; s.CameraLat = Camera.Center.Lat; s.CameraRadius = Camera.Radius;
         s.Save();
         base.OnClosing(e);

@@ -154,7 +154,7 @@ public sealed class MeasurePanel : UserControl
         {
             double up = 0, down = 0;
             for (int i = 1; i < profile.Length; i++) { double d = profile[i] - profile[i - 1]; if (d > 0) up += d; else down -= d; }
-            _details.Children.Add(Ui.Text($"Climb {up * 3.28084:N0} ft · descent {down * 3.28084:N0} ft", size: 13, weight: FontWeights.SemiBold).Also(t => t.Margin = new Thickness(0, 4, 0, 2)));
+            _details.Children.Add(Ui.Text($"Climb {Geo.FormatHeight(up)} · descent {Geo.FormatHeight(down)}", size: 13, weight: FontWeights.SemiBold).Also(t => t.Margin = new Thickness(0, 4, 0, 2)));
             _details.Children.Add(Ui.Text($"Highest {Elevation.FormatHeight(profile.Max())} · lowest {Elevation.FormatHeight(profile.Min())}", muted: true, size: 12));
             _details.Children.Add(Profile(profile));
         }

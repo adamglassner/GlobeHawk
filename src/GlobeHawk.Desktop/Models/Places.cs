@@ -64,25 +64,27 @@ public sealed class Place
 /// <summary>One search result: a sample place or a city.</summary>
 public sealed record SearchHit(string Name, string Detail, GeoPoint Point, double Radius, Place? Place);
 
-/// <summary>A saved list (Favorites, Want to go, a trip…).</summary>
+/// <summary>A saved list (Favorites, Want to go, a trip…). Yours are kept on this PC (see Library).</summary>
 public sealed class SavedList
 {
-    public required string Name { get; init; }
-    public required string Glyph { get; init; }
-    public required string Color { get; init; }
-    public string Note { get; init; } = "";
-    public bool IsTrip { get; init; }
-    public required IReadOnlyList<Place> Places { get; init; }
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public required string Name { get; set; }
+    public required string Glyph { get; set; }
+    public required string Color { get; set; }
+    public string Note { get; set; } = "";
+    public bool IsTrip { get; set; }
+    public List<Place> Places { get; set; } = [];
 }
 
 /// <summary>A guided flight from place to place on the Earth page.</summary>
 public sealed class Tour
 {
-    public required string Title { get; init; }
-    public required string Summary { get; init; }
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public required string Title { get; set; }
+    public required string Summary { get; set; }
     public required string Glyph { get; init; }
     public required string Color { get; init; }
-    public required IReadOnlyList<Place> Stops { get; init; }
+    public required List<Place> Stops { get; init; }
 }
 
 /// <summary>Sample places, lists and tours for the preview. Every place is real; the lists are examples.</summary>
